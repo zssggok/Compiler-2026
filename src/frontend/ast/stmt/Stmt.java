@@ -70,10 +70,12 @@ public class Stmt extends Node {
     }
 
     private void parseBlockStmt() {
+        stmtType = StmtType.BlockStmt;
         this.addNode(new Block());
     }
 
     private void parseIfStmt() {
+        stmtType = StmtType.IfStmt;
         //if
         this.addNode(new TokenNode());
         //(
@@ -209,6 +211,7 @@ public class Stmt extends Node {
     }
 
     private void parseExpStmt() {
+        stmtType = StmtType.ExpStmt;
         if (SyntaxCheck.isExpStart(getPresentTokenType())) {
             //exp
             this.addNode(new Exp());
@@ -526,4 +529,7 @@ public class Stmt extends Node {
         return stmtType == StmtType.ReturnStmt;
     }
 
+    public StmtType getStmtType() {
+        return stmtType;
+    }
 }
