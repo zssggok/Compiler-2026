@@ -1,0 +1,38 @@
+b类错误——名字重定义
+    处理区域：由symbolManager统一报错
+
+c类错误——未定义的名字
+    处理区域：LVal，没有找到相应符号
+            UnaryExp，没有找到相应函数符号
+
+d类错误——函数参数个数不匹配
+    处理区域：UnaryExp，形参和实参的个数不一样
+
+e类错误——类型不匹配
+    处理区域：AddExp，AddExp，RelExp，EqExp，LAndExp， LOrExp 左右两个表达式的类型不一致
+            Unary 函数参数类型不匹配 + 把变量当函数调用
+            LVal 数组下标不是int + 对非数组使用下标 + 把函数当变量使用
+            VarDef，ConstDef 申明中数组的长度不是int
+            InitVal，ConstInitVal 初始化表达式与预期类型不一致
+            Stmt checkAssignment()：赋值左右类型不一致；
+                 checkReturnType()：返回值与函数返回类型不一致；
+                 checkSwitchType()：switch 表达式不是 INT 或 CHAR +  case 类型与表达式不一致
+                 checkPrintfType()：格式符与对应参数类型不一致
+
+f类错误——void函数存在带返回值的return
+    处理区域：Stmt checkReturnType()：void函数存在带exp的return
+
+g类错误——有返回值函数缺少return语句
+    处理区域：FuncDef，MainFuncDef -> Block checkMissingReturn(): 非空函数最后不是由return结尾
+
+h类错误——改变常量的值
+    处理区域：Stmt 给常量类型赋值
+
+l类错误——printf中格式字符与表达式个数不匹配
+    处理区域：Stmt 格式字符与表达式个数不匹配
+
+m类错误——在非循环块和非switch块使用break与continue
+    处理区域：Stmt 在非循环块和非switch块使用break与continue
+
+n类错误——出现重复的case和default
+    处理区域：Stmt 出现重复的case和default
