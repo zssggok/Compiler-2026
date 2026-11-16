@@ -5,6 +5,8 @@ import frontend.ast.SyntaxType;
 import frontend.ast.token.TokenNode;
 import frontend.lexer.TokenType;
 
+import java.util.ArrayList;
+
 public class Block extends Node {
     public Block() {
         super(SyntaxType.BLOCK);
@@ -34,5 +36,18 @@ public class Block extends Node {
             //g类错误：函数最后不是由return结尾
             addSemanticError(rightBrace.getLine(), 'g');
         }
+    }
+
+    //给Visitot提供的读取接口
+    public ArrayList<BlockItem> getBlockItems() {
+        ArrayList<BlockItem> blockItems = new ArrayList<>();
+
+        for (Node child : components) {
+            if (child instanceof BlockItem) {
+                blockItems.add((BlockItem) child);
+            }
+        }
+
+        return blockItems;
     }
 }

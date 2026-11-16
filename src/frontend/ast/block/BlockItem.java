@@ -30,4 +30,16 @@ public class BlockItem extends Node {
         return child instanceof Stmt && ((Stmt) child).isReturnStmt();
     }
 
+    //给Visitor提供的读取接口
+    public boolean isDecl() {
+        return components.get(0) instanceof Decl;
+    }
+
+    public Decl getDecl() {
+        return (Decl) components.get(0);
+    }
+
+    public Stmt getStmt() {
+        return (Stmt) components.get(0);
+    }
 }

@@ -80,4 +80,9 @@ public class FuncDef extends Node {
     public FuncSymbol getSymbol() {
         return symbol;
     }
+
+    //给Visitor提供的接口
+    public Block getBlock() {
+        return (Block) components.get(components.size() - 1);
+    }
 }

@@ -127,4 +127,15 @@ public class LVal extends Node {
 
         return symbol.getConstValue();
     }
+
+    //给Visitor提供的接口，获取下标
+    public Exp getIndexExp() {
+        for (Node child : components) {
+            if (child instanceof Exp) {
+                return (Exp) child;
+            }
+        }
+
+        return null;
+    }
 }

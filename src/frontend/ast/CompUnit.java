@@ -5,6 +5,8 @@ import frontend.ast.func.FuncDef;
 import frontend.ast.func.MainFuncDef;
 import frontend.parser.SyntaxCheck;
 
+import java.util.ArrayList;
+
 public class CompUnit extends Node {
     public CompUnit() {
         super(SyntaxType.COMP_UNIT);
@@ -24,5 +26,37 @@ public class CompUnit extends Node {
 
         //MainFunc
         this.addNode(new MainFuncDef());
+    }
+
+    //给Visitor提供的读取接口
+    public ArrayList<Decl> getDecls() {
+        //获取所有的全局声明
+        ArrayList<Decl> decls = new ArrayList<>();
+
+        for (Node child : components) {
+            if (child instanceof Decl) {
+                decls.add((Decl) child);
+            }
+        }
+
+        return decls;
+    }
+
+    public ArrayList<FuncDef> getFuncDefs() {
+        //获取函数定义
+        ArrayList<FuncDef> funcDefs = new ArrayList<>();
+
+        for (Node child : components) {
+            if (child instanceof FuncDef) {
+                funcDefs.add((FuncDef) child);
+            }
+        }
+
+        return funcDefs;
+    }
+
+    public MainFuncDef getMainFuncDef() {
+        //获取主函数
+        return (MainFuncDef) components.get(components.size() - 1);
     }
 }

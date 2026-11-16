@@ -115,6 +115,12 @@ public abstract class Node {
     protected boolean hasErrors() {
         return !errorHandler.isEmpty();
     }
+
+    //给Visitor生成器提供的读取方法
+    public ArrayList<Node> getComponents() {
+        return new ArrayList<>(components);
+    }
+
     //输出管理
     public String toString() {
         StringBuilder stringBuilder = new StringBuilder();

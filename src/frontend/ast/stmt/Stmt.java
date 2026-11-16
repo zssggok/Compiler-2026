@@ -529,7 +529,47 @@ public class Stmt extends Node {
         return stmtType == StmtType.ReturnStmt;
     }
 
+    //给Visitor生成器提供的接口
     public StmtType getStmtType() {
+        //获取的语句的种类
         return stmtType;
     }
+
+    public Exp getReturnExp() {
+        //获取return语句
+        for (Node child : components) {
+            if (child instanceof Exp) {
+                return (Exp) child;
+            }
+        }
+
+        //没有返回表达式
+        return null;
+    }
+
+    public LVal getAssignLVal() {
+        //获取被赋值的LVal
+        return (LVal) components.get(0);
+    }
+
+    public Exp getAssignExp() {
+        //获取赋值用的Exp
+        return (Exp) components.get(2);
+    }
+
+    public Block getBlockStmtBlock() {
+        //获取BlockStmt
+        return (Block) components.get(0);
+    }
+
+    public Exp getExpStmtExp() {
+        //获取ExpStmt。空语句返回 null
+        for (Node child : components) {
+            if (child instanceof Exp) {
+                return (Exp) child;
+            }
+        }
+        return null;
+    }
+
 }

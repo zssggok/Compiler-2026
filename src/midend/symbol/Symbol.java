@@ -1,5 +1,7 @@
 package midend.symbol;
 
+import midend.llvm.value.IrValue;
+
 public abstract class Symbol {
     //符号的名字
     private final String symbolName;
@@ -7,6 +9,8 @@ public abstract class Symbol {
     private final SymbolType symbolType;
     //符号定义处标识符所在的行号
     private final int line;
+    //符号对应的IR对象
+    private IrValue irValue;
 
     protected Symbol(String symbolName, SymbolType symbolType, int line) {
         this.symbolName = symbolName;
@@ -24,6 +28,14 @@ public abstract class Symbol {
 
     public int getLine() {
         return line;
+    }
+
+    public void setIrValue(IrValue irValue) {
+        this.irValue = irValue;
+    }
+
+    public IrValue getIrValue() {
+        return irValue;
     }
 
     @Override

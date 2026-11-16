@@ -49,4 +49,9 @@ public class MainFuncDef extends Node {
         SymbolManager.leaveScope();
         SymbolManager.setCurrentReturnType(previousReturnType);
     }
+
+    //给Visitor提供的读取接口
+    public Block getBlock() {
+        return (Block) components.get(components.size() - 1);
+    }
 }

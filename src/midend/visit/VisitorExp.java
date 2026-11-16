@@ -1,0 +1,222 @@
+package midend.visit;
+
+import frontend.ast.Node;
+import frontend.ast.exp.*;
+import frontend.ast.exp.recursion.AddExp;
+import frontend.ast.exp.recursion.MulExp;
+import frontend.ast.func.FuncRealParamS;
+import frontend.ast.token.BType;
+import frontend.ast.token.Ident;
+import frontend.ast.token.TokenNode;
+import frontend.ast.value.Number;
+import frontend.lexer.TokenType;
+import midend.llvm.IrBuilder;
+import midend.llvm.constant.IrConstantChar;
+import midend.llvm.constant.IrConstantInt;
+import midend.llvm.instr.AluInstr;
+import midend.llvm.instr.CallInstr;
+import midend.llvm.type.IrBaseType;
+import midend.llvm.type.IrType;
+import midend.llvm.value.IrFunction;
+import midend.llvm.value.IrValue;
+import midend.symbol.DataType;
+import midend.symbol.FuncSymbol;
+
+import java.util.ArrayList;
+
+public class VisitorExp {
+    public static IrValue visitExp(Exp exp) {
+        AddExp addExp = (AddExp) exp.getComponents().get(0);
+        return visitAddExp(addExp);
+    }
+
+    public static IrValue visitAddExp(AddExp addExp) {
+        ArrayList<Node> children = addExp.getComponents();
+
+        //AddExp → MulExp
+        if (children.size() == 1) {
+            return visitMulExp((MulExp) children.get(0));
+        }
+
+        //AddExp → AddExp ('+' | '-') MulExp
+        AddExp leftExp = (AddExp) children.get(0);
+        TokenNode operator = (TokenNode) children.get(1);
+        MulExp rightExp = (MulExp) children.get(2);
+
+        //左右操作数
+        IrValue left = visitAddExp(leftExp);
+        IrValue right = visitMulExp(rightExp);
+
+        String op = null;
+        if (operator.getToken().getType() == TokenType.PLUS) {
+            op = "+";
+        } else if (operator.getToken().getType() == TokenType.MINU) {
+            op = "-";
+        } else {
+            throw new IllegalStateException("非法的加减运算符");
+        }
+
+        //生成当前运算
+        return generateAlu(op, left, right);
+    }
+
+    public static IrValue visitMulExp(MulExp mulExp) {
+        ArrayList<Node> children = mulExp.getComponents();
+
+        //MulExp → UnaryExp
+        if (children.size() == 1) {
+            return visitUnaryExp((UnaryExp) children.get(0));
+        }
+
+        //MulExp → MulExp ('*' | '/' | '%') UnaryExp
+        MulExp leftExp = (MulExp) children.get(0);
+        TokenNode operator = (TokenNode) children.get(1);
+        UnaryExp rightExp = (UnaryExp) children.get(2);
+
+        IrValue left = visitMulExp(leftExp);
+        IrValue right = visitUnaryExp(rightExp);
+
+        String op = null;
+        if (operator.getToken().getType() == TokenType.MULT) {
+            op = "*";
+        } else if (operator.getToken().getType() == TokenType.DIV) {
+            op = "/";
+        } else if (operator.getToken().getType() == TokenType.MOD) {
+            op = "%";
+        } else {
+            throw new IllegalStateException("非法的乘除运算符");
+        }
+
+        return generateAlu(op, left, right);
+    }
+
+    public static IrValue visitUnaryExp(UnaryExp unaryExp) {
+        ArrayList<Node> children = unaryExp.getComponents();
+        Node first = children.get(0);
+
+        if (first instanceof PrimaryExp) {
+            // UnaryExp → PrimaryExp
+            return visitPrimaryExp((PrimaryExp) first);
+        } else if (first instanceof UnaryOp) {
+            // UnaryExp → UnaryOp UnaryExp
+            UnaryOp operator = (UnaryOp) first;
+            UnaryExp operandExp = (UnaryExp) children.get(1);
+            IrValue operand = visitUnaryExp(operandExp);
+
+            if (operator.getToken().getType() == TokenType.PLUS) {
+                return operand;
+
+            } else if (operator.getToken().getType() == TokenType.MINU) {
+                IrValue zero = null;
+                if (operand.getIrType() == IrBaseType.INT8) {
+                    zero = new IrConstantChar(0);
+                }
+                else {
+                    zero = new IrConstantInt(0);
+                }
+                return generateAlu("-", zero, operand);
+
+            } else if (operator.getToken().getType() == TokenType.NOT) {
+                throw new UnsupportedOperationException("逻辑非将在条件表达式部分实现");
+
+            } else {
+                throw new IllegalStateException("非法的一元运算符");
+            }
+        } else if (children.size() >= 2 && children.get(1) instanceof BType) {
+            // UnaryExp → '(' BType ')' UnaryExp
+            BType bType = (BType) children.get(1);
+
+            UnaryExp operandExp = (UnaryExp) children.get(children.size() - 1);
+            IrValue operand = visitUnaryExp(operandExp);
+
+            IrType targetType = null;
+            if (bType.getTokenString().equals("int")) {
+                targetType = IrBaseType.INT32;
+            } else if (bType.getTokenString().equals("char")) {
+                targetType = IrBaseType.INT8;
+            } else {
+                throw new IllegalStateException("非法的显式转换目标类型");
+            }
+
+            return IrTypeConverter.convert(operand, targetType);
+        }
+        else if (first instanceof Ident) {
+            // UnaryExp → Ident '(' [FuncRParams] ')'
+            FuncSymbol symbol = unaryExp.getFunctionSymbol();
+            IrFunction function = (IrFunction) symbol.getIrValue();
+
+            //查找实参列表
+            ArrayList<Exp> actualParams = new ArrayList<>();
+            for (Node child : unaryExp.getComponents()) {
+                if (child instanceof FuncRealParamS) {
+                    actualParams = ((FuncRealParamS) child).getActualParams();
+                    break;
+                }
+            }
+
+            //计算所有实参
+            ArrayList<IrValue> arguments = new ArrayList<>();
+            for (Exp actualParam : actualParams) {
+                arguments.add(visitExp(actualParam));
+            }
+
+            //生成调用
+            String resultName = function.getReturnType() == IrBaseType.VOID ? null : IrBuilder.getLocalVarName();
+            CallInstr call = new CallInstr(resultName, function, arguments);
+            IrBuilder.addInstr(call);
+            return call;
+        }
+        else {
+            throw new IllegalStateException("非法的一元表达式类型");
+        }
+    }
+
+    public static IrValue visitPrimaryExp(PrimaryExp primaryExp) {
+        Node first = primaryExp.getComponents().get(0);
+
+        if (first instanceof Number) {
+            //PrimaryExp → Number
+            return visitNumber((Number) first);
+        }
+        else if (first instanceof LVal) {
+            // PrimaryExp → LVal
+            return VisitorLVal.visitLValForValue((LVal) first);
+        }
+        else if (primaryExp.getComponents().size() == 3 && primaryExp.getComponents().get(1) instanceof Exp) {
+            //PrimaryExp → '(' Exp ')'
+            Exp exp = (Exp) primaryExp.getComponents().get(1);
+            return visitExp(exp);
+        }
+        else {
+            throw new IllegalStateException("非法的简单表达式类型");
+        }
+
+    }
+
+    public static IrValue visitNumber(Number number) {
+        if (number.getDataType() == DataType.INT) {
+            return new IrConstantInt(number.getValue());
+        }
+        else if (number.getDataType() == DataType.CHAR) {
+            return new IrConstantChar(number.getValue());
+        }
+        else {
+            throw new IllegalStateException("非法的数值类型");
+        }
+    }
+
+
+    private static IrValue generateAlu(String operator, IrValue left, IrValue right) {
+        IrType resultType = left.getIrType();
+
+        //全部转化为i32来计算
+        IrValue left32 = IrTypeConverter.convert(left, IrBaseType.INT32);
+        IrValue right32 = IrTypeConverter.convert(right, IrBaseType.INT32);
+
+        AluInstr instr = new AluInstr(IrBuilder.getLocalVarName(), operator, left32, right32);
+        IrBuilder.addInstr(instr);
+
+        //把结果转化回去
+        return IrTypeConverter.convert(instr, resultType);
+    }
+}
