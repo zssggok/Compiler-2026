@@ -102,6 +102,10 @@ public class SymbolManager {
         return libraryFunctions.get(name);
     }
 
+    public static boolean isLibraryFunction(FuncSymbol symbol) {
+        return libraryFunctions.get(symbol.getSymbolName()) == symbol;
+    }
+
     /*
     Part4:while与switch语句管理
      */

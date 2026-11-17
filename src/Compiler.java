@@ -4,7 +4,9 @@ import frontend.ast.CompUnit;
 import frontend.lexer.Lexer;
 import frontend.lexer.Token;
 import frontend.parser.Parser;
+import midend.llvm.IrBuilder;
 import midend.symbol.SymbolManager;
+import midend.visit.Visitor;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -36,13 +38,13 @@ public class Compiler {
 
         if (errorHandler.isEmpty()) {
             Files.deleteIfExists(Path.of("error.txt"));
-
-            Files.writeString(
-                    Path.of("symbol.txt"),
-                    SymbolManager.getRootTable().toString()
-            );
-        } else {
-            Files.deleteIfExists(Path.of("symbol.txt"));
+            IrBuilder.init();
+            Visitor visitor = new Visitor(result);
+            visitor.visit();
+            Files.writeString(Path.of("llvm_ir.txt"), IrBuilder.getCurrentModule().toString());
+        }
+        else {
+            Files.deleteIfExists(Path.of("llvm_ir.txt"));
 
             errorHandler.getCompileErrors().sort(
                     Comparator.comparingInt(CompileError::getLine)

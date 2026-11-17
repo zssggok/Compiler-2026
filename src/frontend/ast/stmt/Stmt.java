@@ -572,4 +572,77 @@ public class Stmt extends Node {
         return null;
     }
 
+    public StringConst getPrintStmtStringConst() {
+        //获取printf的字符串
+        return (StringConst) components.get(2);
+    }
+
+    public ArrayList<Exp> getPrintStmtExpList() {
+        //获取printf的格式字符
+        ArrayList<Exp> expressions = new ArrayList<>();
+
+        for (Node child : components) {
+            if (child instanceof Exp) {
+                expressions.add((Exp) child);
+            }
+        }
+
+        return expressions;
+    }
+
+    public Cond getCondition() {
+        //获取if和while的条件
+        for (Node child : components) {
+            if (child instanceof Cond) {
+                return (Cond) child;
+            }
+        }
+        throw new IllegalStateException("当前语句没有条件");
+    }
+
+
+    public Stmt getBodyStmt() {
+        //获取if的then语句，或while的循环体
+        for (Node child : components) {
+            if (child instanceof Stmt) {
+                return (Stmt) child;
+            }
+        }
+
+        throw new IllegalStateException("当前语句没有主体语句");
+    }
+
+    public Stmt getElseStmt() {
+        //if的else语句，没有则返回null
+        int count = 0;
+
+        for (Node child : components) {
+            if (child instanceof Stmt) {
+                count++;
+                if (count == 2) {
+                    return (Stmt) child;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    public Exp getSwitchExp() {
+        //获取switch的exp
+        return (Exp) components.get(2);
+    }
+
+    public ArrayList<CaseStmt> getCaseStmts() {
+        //获取switch的casestmt
+        ArrayList<CaseStmt> cases = new ArrayList<>();
+
+        for (Node child : components) {
+            if (child instanceof CaseStmt) {
+                cases.add((CaseStmt) child);
+            }
+        }
+
+        return cases;
+    }
 }

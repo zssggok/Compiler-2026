@@ -6,6 +6,8 @@ import frontend.ast.token.TokenNode;
 import frontend.lexer.TokenType;
 import frontend.ast.value.Number;
 
+import java.util.ArrayList;
+
 public class CaseStmt extends Node {
     public CaseStmt() {
         super(SyntaxType.CASE_STMT);
@@ -40,5 +42,17 @@ public class CaseStmt extends Node {
         }
 
         return null;
+    }
+
+    public ArrayList<Stmt> getStmts() {
+        ArrayList<Stmt> statements = new ArrayList<>();
+
+        for (Node child : components) {
+            if (child instanceof Stmt) {
+                statements.add((Stmt) child);
+            }
+        }
+
+        return statements;
     }
 }

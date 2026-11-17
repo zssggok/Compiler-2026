@@ -18,7 +18,7 @@ public class IrTypeConverter {
         }
 
         //char → int：零扩展
-        if (sourceType == IrBaseType.INT8 && targetType == IrBaseType.INT32) {
+        if ((sourceType == IrBaseType.INT8 || sourceType == IrBaseType.INT1) && targetType == IrBaseType.INT32) {
             ExtendInstr instr = new ExtendInstr(IrBuilder.getLocalVarName(), value, targetType);
             IrBuilder.addInstr(instr);
             return instr;
