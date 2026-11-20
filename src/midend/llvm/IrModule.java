@@ -1,5 +1,10 @@
 package midend.llvm;
 
+import backend.mips.Register;
+import backend.mips.assembly.MipsJump;
+import backend.mips.assembly.MipsLabel;
+import backend.mips.assembly.MipsSyscall;
+import backend.mips.assembly.fake.MarsLi;
 import midend.llvm.constant.IrConstantString;
 import midend.llvm.instr.io.GetCharInstr;
 import midend.llvm.instr.io.GetIntInstr;
@@ -97,5 +102,39 @@ public class IrModule {
         }
 
         return builder.toString();
+    }
+
+    /*
+    Part4:转化为Mips
+     */
+    public void generateDataMips() {
+        for (IrGlobalValue globalValue : globalValues) {
+            globalValue.toMips();
+        }
+
+        for (IrConstantString stringConstant : stringConstants) {
+            stringConstant.toMips();
+        }
+    }
+
+    public void toMips() {
+        //生成全局变量和字符串
+        generateDataMips();
+
+        //调用 main
+        new MipsJump(MipsJump.JumpType.JAL, "main");
+
+        //main返回后，跳转到退出代码
+        new MipsJump(MipsJump.JumpType.J, "__program_exit");
+
+        //生成所有函数，包括 main
+        for (IrFunction function : functions) {
+            function.toMips();
+        }
+
+        //退出程序
+        new MipsLabel("__program_exit");
+        new MarsLi(Register.V0, 10);
+        new MipsSyscall();
     }
 }

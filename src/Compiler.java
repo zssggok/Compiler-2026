@@ -1,3 +1,4 @@
+import backend.mips.MipsBuilder;
 import error.CompileError;
 import error.ErrorHandler;
 import frontend.ast.CompUnit;
@@ -38,13 +39,21 @@ public class Compiler {
 
         if (errorHandler.isEmpty()) {
             Files.deleteIfExists(Path.of("error.txt"));
+
+            //构建 LLVM IR
             IrBuilder.init();
             Visitor visitor = new Visitor(result);
             visitor.visit();
-            Files.writeString(Path.of("llvm_ir.txt"), IrBuilder.getCurrentModule().toString());
+
+            //转换为 MIPS
+            MipsBuilder.init();
+            IrBuilder.getCurrentModule().toMips();
+
+            //输出 MIPS
+            Files.writeString(Path.of("mips.txt"), MipsBuilder.getCurrentModule().toString());
         }
         else {
-            Files.deleteIfExists(Path.of("llvm_ir.txt"));
+            Files.deleteIfExists(Path.of("mips.txt"));
 
             errorHandler.getCompileErrors().sort(
                     Comparator.comparingInt(CompileError::getLine)

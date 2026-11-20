@@ -1,5 +1,6 @@
 package midend.llvm.constant;
 
+import backend.mips.assembly.data.MipsAsciiz;
 import midend.llvm.type.IrArrayType;
 import midend.llvm.type.IrBaseType;
 import midend.llvm.type.IrPointerType;
@@ -27,5 +28,15 @@ public class IrConstantString extends IrConstant {
         String content = stringValue.replace("\\n", "\\0A");
 
         return irName + " = constant " + arrayType + " c\"" + content + "\\00\"";
+    }
+
+    @Override
+    public void mipsDeclare(String label) {
+        new MipsAsciiz(label, stringValue);
+    }
+
+    @Override
+    public void toMips() {
+        mipsDeclare(getMipsLabel());
     }
 }

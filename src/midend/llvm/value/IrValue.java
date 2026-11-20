@@ -31,4 +31,18 @@ public class IrValue {
     public ArrayList<IrUse> getUseList() {
         return useList;
     }
+
+    public void toMips() {
+        throw new UnsupportedOperationException("尚未实现 MIPS 转换：" + getClass().getSimpleName());
+    }
+
+    public String getMipsLabel() {
+        if (irName.startsWith("@") || irName.startsWith("%")) {
+            return irName.substring(1);
+        }
+        else {
+            return irName;
+        }
+    }
+
 }

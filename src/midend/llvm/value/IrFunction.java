@@ -1,5 +1,7 @@
 package midend.llvm.value;
 
+import backend.mips.MipsBuilder;
+import backend.mips.assembly.MipsLabel;
 import midend.llvm.type.IrFunctionType;
 import midend.llvm.type.IrType;
 
@@ -50,6 +52,9 @@ public class IrFunction extends IrValue {
         return ((IrFunctionType) irType).getReturnType();
     }
 
+    /*
+    Part4:输出LLVM
+     */
     @Override
     public String toString() {
         StringBuilder builder = new StringBuilder();
@@ -74,5 +79,24 @@ public class IrFunction extends IrValue {
 
         builder.append("}\n");
         return builder.toString();
+    }
+
+    /*
+    Part5:转换为Mips
+     */
+    @Override
+    public void toMips() {
+        new MipsLabel(getMipsLabel());
+
+        MipsBuilder.enterFunction();
+
+        //参数由调用方提前写好，这里只作声明，不赋值
+        for (IrParameter parameter : parameterList) {
+            MipsBuilder.allocateStackForValue(parameter);
+        }
+
+        for (IrBasicBlock basicBlock : basicBlockList) {
+            basicBlock.toMips();
+        }
     }
 }

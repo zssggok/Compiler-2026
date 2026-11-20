@@ -19,4 +19,9 @@ public class IrGlobalValue extends IrValue {
     public String toString() {
         return irName + " = dso_local global " + initialValue;
     }
+
+    @Override
+    public void toMips() {
+        initialValue.mipsDeclare(getMipsLabel());
+    }
 }

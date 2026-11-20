@@ -1,5 +1,6 @@
 package midend.llvm.value;
 
+import backend.mips.assembly.MipsLabel;
 import midend.llvm.instr.Instr;
 import midend.llvm.type.IrBasicBlockType;
 
@@ -34,7 +35,9 @@ public class IrBasicBlock extends IrValue {
         return irFunction;
     }
 
-
+    /*
+    Part3:输出LLVM
+     */
     @Override
     public String toString() {
         StringBuilder builder = new StringBuilder();
@@ -46,5 +49,19 @@ public class IrBasicBlock extends IrValue {
         }
 
         return builder.toString();
+    }
+
+    /*
+    Part4:转化为Mips
+     */
+    @Override
+    public void toMips() {
+        //基本块标签
+        new MipsLabel(getMipsLabel());
+
+        //按原有顺序转换块内指令
+        for (Instr instr : instrList) {
+            instr.toMips();
+        }
     }
 }

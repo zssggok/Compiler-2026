@@ -1,5 +1,8 @@
 package midend.llvm.instr.io;
 
+import backend.mips.Register;
+import backend.mips.assembly.MipsSyscall;
+import backend.mips.assembly.fake.MarsLi;
 import midend.llvm.type.IrBaseType;
 import midend.llvm.value.IrValue;
 
@@ -28,5 +31,14 @@ public class GetStringInstr extends IoInstr {
     public String toString() {
         //eg: call void @get_string(i8* %buffer, i32 20)
         return "call void @get_string(i8* " + getBuffer().getIrName() + ", i32 " + getMaxLen().getIrName() + ")";
+    }
+
+    @Override
+    public void toMips() {
+        loadValueToRegister(getBuffer(), Register.A0);
+        loadValueToRegister(getMaxLen(), Register.A1);
+
+        new MarsLi(Register.V0, 8);
+        new MipsSyscall();
     }
 }

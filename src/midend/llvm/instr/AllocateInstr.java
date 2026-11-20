@@ -1,5 +1,9 @@
 package midend.llvm.instr;
 
+import backend.mips.MipsBuilder;
+import backend.mips.Register;
+import backend.mips.assembly.MipsAlu;
+import backend.mips.assembly.fake.MarsLi;
 import midend.llvm.type.IrPointerType;
 import midend.llvm.type.IrType;
 
@@ -19,5 +23,19 @@ public class AllocateInstr extends Instr {
     public String toString() {
         //eg: %v1 = alloca [5 x i32]
         return irName + " = alloca " + targetType;
+    }
+
+    @Override
+    public void toMips() {
+        //为实际对象安排空间
+        int byteSize = MipsBuilder.getTypeSize(targetType);
+        int objectOffset = MipsBuilder.allocateStackSpace(byteSize);
+
+        //计算对象地址：当前函数的栈基准 + 对象偏移
+        new MarsLi(Register.T0, objectOffset);
+        new MipsAlu(MipsAlu.AluType.ADDU, Register.T0, Register.SP, Register.T0);
+
+        //alloca的结果是指针，将这个地址保存到结果栈槽
+        saveRegisterResult(this, Register.T0);
     }
 }

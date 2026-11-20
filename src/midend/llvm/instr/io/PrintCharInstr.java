@@ -1,5 +1,8 @@
 package midend.llvm.instr.io;
 
+import backend.mips.Register;
+import backend.mips.assembly.MipsSyscall;
+import backend.mips.assembly.fake.MarsLi;
 import midend.llvm.type.IrBaseType;
 import midend.llvm.value.IrValue;
 
@@ -22,5 +25,13 @@ public class PrintCharInstr extends IoInstr {
     public String toString() {
         //eg: call void @put_char(i8 %v1)
         return "call void @put_char(i8 " + getPrintValue().getIrName() + ")";
+    }
+
+    @Override
+    public void toMips() {
+        loadValueToRegister(getPrintValue(), Register.A0);
+
+        new MarsLi(Register.V0, 11);
+        new MipsSyscall();
     }
 }

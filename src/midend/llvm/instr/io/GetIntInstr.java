@@ -1,5 +1,8 @@
 package midend.llvm.instr.io;
 
+import backend.mips.Register;
+import backend.mips.assembly.MipsSyscall;
+import backend.mips.assembly.fake.MarsLi;
 import midend.llvm.type.IrBaseType;
 
 public class GetIntInstr extends IoInstr {
@@ -16,5 +19,13 @@ public class GetIntInstr extends IoInstr {
     public String toString() {
         //eg: %v0 = call i32 @get_int()
         return irName + " = call i32 @get_int()";
+    }
+
+    @Override
+    public void toMips() {
+        new MarsLi(Register.V0, 5);
+        new MipsSyscall();
+
+        saveRegisterResult(this, Register.V0);
     }
 }

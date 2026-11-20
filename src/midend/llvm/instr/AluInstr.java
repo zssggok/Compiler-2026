@@ -1,5 +1,8 @@
 package midend.llvm.instr;
 
+import backend.mips.Register;
+import backend.mips.assembly.MipsAlu;
+import backend.mips.assembly.MipsMdu;
 import midend.llvm.type.IrBaseType;
 import midend.llvm.value.IrValue;
 
@@ -65,5 +68,41 @@ public class AluInstr extends Instr {
         String opcode = aluOp.name().toLowerCase(Locale.ROOT);
         //eg:%v0 = add i32 3, 4
         return irName + " = " + opcode + " " + irType + " " + getValueL().getIrName() + ", " + getValueR().getIrName();
+    }
+
+    @Override
+    public void toMips() {
+        //加载左右操作数
+        loadValueToRegister(getValueL(), Register.T0);
+        loadValueToRegister(getValueR(), Register.T1);
+
+        //执行运算，结果统一放入 T2
+        switch (aluOp) {
+            case ADD -> new MipsAlu(MipsAlu.AluType.ADDU, Register.T2, Register.T0, Register.T1);
+
+            case SUB -> new MipsAlu(MipsAlu.AluType.SUBU, Register.T2, Register.T0, Register.T1);
+
+            case MUL -> {
+                new MipsMdu(MipsMdu.MduType.MULT, Register.T0, Register.T1);
+                new MipsMdu(MipsMdu.MduType.MFLO, Register.T2);
+            }
+
+            case SDIV -> {
+                new MipsMdu(MipsMdu.MduType.DIV, Register.T0, Register.T1);
+                new MipsMdu(MipsMdu.MduType.MFLO, Register.T2);
+            }
+
+            case SREM -> {
+                new MipsMdu(MipsMdu.MduType.DIV, Register.T0, Register.T1);
+                new MipsMdu(MipsMdu.MduType.MFHI, Register.T2);
+            }
+
+            case AND -> new MipsAlu(MipsAlu.AluType.AND, Register.T2, Register.T0, Register.T1);
+
+            case OR -> new MipsAlu(MipsAlu.AluType.OR, Register.T2, Register.T0, Register.T1);
+        }
+
+        //保存当前指令产生的结果
+        saveRegisterResult(this, Register.T2);
     }
 }

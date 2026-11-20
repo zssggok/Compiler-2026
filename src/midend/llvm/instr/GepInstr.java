@@ -1,5 +1,8 @@
 package midend.llvm.instr;
 
+import backend.mips.MipsBuilder;
+import backend.mips.Register;
+import backend.mips.assembly.MipsAlu;
 import midend.llvm.type.IrArrayType;
 import midend.llvm.type.IrPointerType;
 import midend.llvm.type.IrType;
@@ -59,5 +62,28 @@ public class GepInstr extends Instr {
                 .append(offset.getIrName());
 
         return builder.toString();
+    }
+
+    @Override
+    public void toMips() {
+        //取得数组首地址
+        loadValueToRegister(getPointer(), Register.T0);
+
+        //取得元素下标
+        loadValueToRegister(getOffset(), Register.T1);
+
+        //将元素下标转换为字节偏移
+        IrType elementType = getElementType(getPointer());
+        int elementSize = MipsBuilder.getTypeSize(elementType);
+
+        if (elementSize == 4) {
+            new MipsAlu(MipsAlu.AluType.SLL, Register.T1, Register.T1, 2);
+        }
+
+        //元素地址 = 首地址 + 字节偏移
+        new MipsAlu(MipsAlu.AluType.ADDU, Register.T2, Register.T0, Register.T1);
+
+        //保存本条 GEP 产生的指针值
+        saveRegisterResult(this, Register.T2);
     }
 }

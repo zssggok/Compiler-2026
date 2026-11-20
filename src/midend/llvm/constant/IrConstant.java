@@ -11,4 +11,6 @@ public abstract class IrConstant extends IrValue {
 
     @Override
     public abstract String toString();
+
+    public abstract void mipsDeclare(String label);
 }
