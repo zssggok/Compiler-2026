@@ -37,6 +37,32 @@ public class IrFunction extends IrValue {
         basicBlockList.add(basicBlock);
     }
 
+    public void addBasicBlockBefore(IrBasicBlock target, IrBasicBlock newBlock) {
+        int idx = basicBlockList.indexOf(target);
+        if (idx >= 0) {
+            basicBlockList.add(idx, newBlock);
+        } else {
+            basicBlockList.add(newBlock);
+        }
+    }
+
+    public void addBasicBlockAfter(IrBasicBlock target, IrBasicBlock newBlock) {
+        int idx = basicBlockList.indexOf(target);
+        if (idx >= 0) {
+            basicBlockList.add(idx + 1, newBlock);
+        } else {
+            basicBlockList.add(newBlock);
+        }
+    }
+
+    public void removeBasicBlock(IrBasicBlock basicBlock) {
+        if (basicBlockList.remove(basicBlock)) {
+            for (midend.llvm.instr.Instr instr : new ArrayList<>(basicBlock.getInstrList())) {
+                basicBlock.removeInstr(instr);
+            }
+        }
+    }
+
     public ArrayList<IrBasicBlock> getBasicBlocks() {
         return basicBlockList;
     }

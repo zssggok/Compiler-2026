@@ -7,7 +7,11 @@ import java.util.Locale;
 public class MipsBranch extends MipsAssembly {
     public enum BranchType {
         BEQ,
-        BNE
+        BNE,
+        BLEZ,
+        BGTZ,
+        BLTZ,
+        BGEZ
     }
 
     private final BranchType branchType;
@@ -24,10 +28,22 @@ public class MipsBranch extends MipsAssembly {
         this.label = label;
     }
 
+    public MipsBranch(BranchType branchType, Register rs, String label) {
+        super(MipsType.BRANCH);
+
+        this.branchType = branchType;
+        this.rs = rs;
+        this.rt = null;
+        this.label = label;
+    }
+
     @Override
     public String toString() {
         String operation = branchType.name().toLowerCase(Locale.ROOT);
 
+        if (rt == null) {
+            return operation + " " + rs + ", " + label;
+        }
         return operation + " " + rs + ", " + rt + ", " + label;
     }
 }

@@ -32,6 +32,10 @@ public class IrBuilder {
     //形参量
     private static int parameterCount;
 
+    //优化阶段使用的独立命名计数器（避免与前端生成的名称冲突）
+    private static int optTempCount;
+    private static int optBlockCount;
+
     //用于break和continue判断的栈
     private static final ArrayDeque<IrBasicBlock> breakTargets = new ArrayDeque<>();
     private static final ArrayDeque<IrBasicBlock> continueTargets = new ArrayDeque<>();
@@ -49,9 +53,25 @@ public class IrBuilder {
         basicBlockCount = 0;
         localVarCount = 0;
         parameterCount = 0;
+        optTempCount = 0;
+        optBlockCount = 0;
 
         breakTargets.clear();
         continueTargets.clear();
+    }
+
+    /**
+     * 为优化 Pass 生成全局唯一的虚拟寄存器名。
+     */
+    public static String nextOptVarName() {
+        return "%ov" + optTempCount++;
+    }
+
+    /**
+     * 为优化 Pass 生成全局唯一的基本块名。
+     */
+    public static String nextOptBlockName(String prefix) {
+        return prefix + "_" + optBlockCount++;
     }
 
     /*

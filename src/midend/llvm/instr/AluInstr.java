@@ -17,21 +17,27 @@ public class AluInstr extends Instr {
         SDIV,
         SREM,
         AND,
-        OR
+        OR,
+        XOR,
+        SHL,
+        LSHR,
+        ASHR
     }
 
     private final AluType aluOp;
 
     public AluInstr(String irName, String op, IrValue valueL, IrValue valueR) {
+        this(irName, selectOp(op), valueL, valueR);
+    }
+
+    public AluInstr(String irName, AluType aluOp, IrValue valueL, IrValue valueR) {
         super(IrBaseType.INT32, irName);
-
-        aluOp = selectOp(op);
-
+        this.aluOp = aluOp;
         this.addUseValue(valueL);
         this.addUseValue(valueR);
     }
 
-    private AluType selectOp(String op) {
+    private static AluType selectOp(String op) {
         if (op.equals("+")) {
             return AluType.ADD;
         } else if (op.equals("-")) {
@@ -100,6 +106,10 @@ public class AluInstr extends Instr {
             case AND -> new MipsAlu(MipsAlu.AluType.AND, Register.T2, Register.T0, Register.T1);
 
             case OR -> new MipsAlu(MipsAlu.AluType.OR, Register.T2, Register.T0, Register.T1);
+
+            case XOR -> new MipsAlu(MipsAlu.AluType.XOR, Register.T2, Register.T0, Register.T1);
+
+            case SHL, LSHR, ASHR -> throw new UnsupportedOperationException("位移指令由优化后端生成");
         }
 
         //保存当前指令产生的结果

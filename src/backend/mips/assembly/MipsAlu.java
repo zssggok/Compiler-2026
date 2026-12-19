@@ -8,6 +8,7 @@ public class MipsAlu extends MipsAssembly {
     public enum AluType {
         ADDU,
         SUBU,
+        MUL,
         AND,
         OR,
         XOR,
@@ -19,10 +20,15 @@ public class MipsAlu extends MipsAssembly {
         ANDI,
         ORI,
         XORI,
+        SLTI,
+        SLTIU,
 
         SLL,
         SRL,
-        SRA
+        SRA,
+        SLLV,
+        SRLV,
+        SRAV
     }
 
     private final AluType aluType;

@@ -6,8 +6,14 @@ public abstract class MipsAssembly {
     private final MipsType mipsType;
 
     protected MipsAssembly(MipsType mipsType) {
+        this(mipsType, true);
+    }
+
+    protected MipsAssembly(MipsType mipsType, boolean autoAdd) {
         this.mipsType = mipsType;
-        MipsBuilder.addAssembly(this);
+        if (autoAdd) {
+            MipsBuilder.addAssembly(this);
+        }
     }
 
     public MipsType getMipsType() {

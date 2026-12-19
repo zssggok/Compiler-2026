@@ -29,6 +29,24 @@ public abstract class Instr extends IrUser {
         return inBasicBlock;
     }
 
+    /**
+     * 判断当前指令是否为基本块终结指令（跳转或返回）。
+     */
+    public boolean isTerminator() {
+        return this instanceof JumpInstr || this instanceof BranchInstr || this instanceof ReturnInstr;
+    }
+
+    /**
+     * 从所属基本块中移除自身并解除所有 Use 边。
+     */
+    public void eraseFromParent() {
+        if (inBasicBlock != null) {
+            inBasicBlock.removeInstr(this);
+        } else {
+            clearOperands();
+        }
+    }
+
     @Override
     public abstract String toString();
 

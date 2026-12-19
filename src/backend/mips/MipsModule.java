@@ -21,6 +21,14 @@ public class MipsModule {
         textSegment.add(assembly);
     }
 
+    public ArrayList<MipsAssembly> getDataSegment() {
+        return dataSegment;
+    }
+
+    public ArrayList<MipsAssembly> getTextSegment() {
+        return textSegment;
+    }
+
     @Override
     public String toString() {
         StringBuilder builder = new StringBuilder();
