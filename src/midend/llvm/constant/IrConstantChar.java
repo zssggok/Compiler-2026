@@ -11,17 +11,26 @@ public class IrConstantChar extends IrConstant {
         this.value = value & 0xFF;
     }
 
-    public int getValue() {
-        return value;
-    }
-
+    /*
+    Part1:生成LLVM
+     */
     @Override
     public String toString() {
         return irType + " " + value;
     }
 
+    /*
+    Part2:生成data段的申明
+     */
     @Override
     public void mipsDeclare(String label) {
         new MipsByte(label, value);
+    }
+
+    /*
+    Part3:基础读取接口
+     */
+    public int getValue() {
+        return value;
     }
 }

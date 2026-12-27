@@ -21,35 +21,15 @@ public abstract class Instr extends IrUser {
         super(irType, irName);
     }
 
-    public void setInBasicBlock(IrBasicBlock inBasicBlock) {
-        this.inBasicBlock = inBasicBlock;
-    }
-
-    public IrBasicBlock getInBasicBlock() {
-        return inBasicBlock;
-    }
-
-    /**
-     * 判断当前指令是否为基本块终结指令（跳转或返回）。
+    /*
+    Part1:生成LLVM
      */
-    public boolean isTerminator() {
-        return this instanceof JumpInstr || this instanceof BranchInstr || this instanceof ReturnInstr;
-    }
-
-    /**
-     * 从所属基本块中移除自身并解除所有 Use 边。
-     */
-    public void eraseFromParent() {
-        if (inBasicBlock != null) {
-            inBasicBlock.removeInstr(this);
-        } else {
-            clearOperands();
-        }
-    }
-
     @Override
     public abstract String toString();
 
+    /*
+    Part2:生成Mips
+     */
     protected void loadValueToRegister(IrValue value, Register target) {
         if (value instanceof IrConstantInt intConstant) {
             //整数常量：直接放入寄存器
@@ -76,5 +56,29 @@ public abstract class Instr extends IrUser {
     protected void saveRegisterResult(IrValue value, Register source) {
         int offset = MipsBuilder.allocateStackForValue(value);
         new MipsLsu(MipsLsu.LsuType.SW, source, Register.SP, offset);
+    }
+
+    /*
+    Part3:用于代码优化
+     */
+    public void setInBasicBlock(IrBasicBlock inBasicBlock) {
+        this.inBasicBlock = inBasicBlock;
+    }
+
+    public IrBasicBlock getInBasicBlock() {
+        return inBasicBlock;
+    }
+
+
+    public boolean isTerminator() {
+        return this instanceof JumpInstr || this instanceof BranchInstr || this instanceof ReturnInstr;
+    }
+
+    public void eraseFromParent() {
+        if (inBasicBlock != null) {
+            inBasicBlock.removeInstr(this);
+        } else {
+            clearOperands();
+        }
     }
 }

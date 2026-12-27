@@ -3,7 +3,9 @@ package error;
 import java.util.ArrayList;
 
 public class ErrorHandler {
+    //记录错误的容器
     private ArrayList<CompileError> compileErrors;
+    //错误开关
     private boolean recordEnabled = true;
 
     public ErrorHandler() {

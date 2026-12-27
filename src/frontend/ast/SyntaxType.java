@@ -1,7 +1,7 @@
 package frontend.ast;
 
 public enum SyntaxType {
-    // 编译单元，一切的开始
+    //编译单元，一切的开始
     COMP_UNIT("CompUnit"),
 
     //decl

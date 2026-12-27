@@ -6,9 +6,9 @@ import backend.mips.assembly.MipsMdu;
 import backend.mips.assembly.fake.MarsLi;
 import backend.mips.assembly.fake.MarsMove;
 
-//常量乘、除、取模强度削弱（移位加减合成 + Hacker's Delight 有符号魔数除法）
-public class DivMulStrengthReduce {
 
+public class DivMulStrengthReduce {
+    // 常量乘、除、取模强度削弱
     private static class MagicSigned {
         final int multiplier, shift;
         final boolean needAdd;
@@ -21,28 +21,45 @@ public class DivMulStrengthReduce {
     Part1:常量乘法强度削弱（±2^k、2^k±1、2^a±2^b）
      */
     public static void emitMulConst(Register dst, Register src, int c, Register scratch1, Register scratch2) {
-        if (c == 0) { new MarsMove(dst, Register.ZERO); return; }
-        if (c == 1) { if (dst != src) new MarsMove(dst, src); return; }
-        if (c == -1) { new MipsAlu(MipsAlu.AluType.SUBU, dst, Register.ZERO, src); return; }
+        if (c == 0) {
+            new MarsMove(dst, Register.ZERO);
+            return;
+        }
+             
+        if (c == 1) {
+            if (dst != src)
+                new MarsMove(dst, src);
+            return;
+        }
+        
+        if (c == -1) {
+            new MipsAlu(MipsAlu.AluType.SUBU, dst, Register.ZERO, src);
+            return;
+        }
+        
         if (c > 0 && (c & (c - 1)) == 0) {
             new MipsAlu(MipsAlu.AluType.SLL, dst, src, Integer.numberOfTrailingZeros(c));
             return;
         }
+
         if (c < 0 && c != Integer.MIN_VALUE && ((-c) & (-c - 1)) == 0) {
             new MipsAlu(MipsAlu.AluType.SLL, scratch1, src, Integer.numberOfTrailingZeros(-c));
             new MipsAlu(MipsAlu.AluType.SUBU, dst, Register.ZERO, scratch1);
             return;
         }
+
         if (c > 2 && ((c - 1) & (c - 2)) == 0) {
             new MipsAlu(MipsAlu.AluType.SLL, scratch1, src, Integer.numberOfTrailingZeros(c - 1));
             new MipsAlu(MipsAlu.AluType.ADDU, dst, scratch1, src);
             return;
         }
+
         if (c > 2 && ((c + 1) & c) == 0) {
             new MipsAlu(MipsAlu.AluType.SLL, scratch1, src, Integer.numberOfTrailingZeros(c + 1));
             new MipsAlu(MipsAlu.AluType.SUBU, dst, scratch1, src);
             return;
         }
+
         if (c > 0 && Integer.bitCount(c) == 2) {
             int low = Integer.numberOfTrailingZeros(c);
             int high = Integer.numberOfTrailingZeros(c ^ (1 << low));
@@ -51,6 +68,7 @@ public class DivMulStrengthReduce {
             new MipsAlu(MipsAlu.AluType.ADDU, dst, scratch1, scratch2);
             return;
         }
+
         if (c > 0) {
             int low = Integer.numberOfTrailingZeros(c), shifted = c >>> low;
             if (((shifted + 1) & shifted) == 0) {
@@ -68,12 +86,20 @@ public class DivMulStrengthReduce {
     }
 
     /*
-    Part2:有符号常量除法（2^k 移位 + 魔数乘法）
+    Part2:有符号常量除法
      */
-    public static void emitSignedDivConst(Register dst, Register src, int d, boolean nonNegative,
-                                          Register scratch1, Register scratch2) {
-        if (d == 1) { if (dst != src) new MarsMove(dst, src); return; }
-        if (d == -1) { new MipsAlu(MipsAlu.AluType.SUBU, dst, Register.ZERO, src); return; }
+    public static void emitSignedDivConst(Register dst, Register src, int d, boolean nonNegative, Register scratch1, Register scratch2) {
+        if (d == 1) {
+            if (dst != src)
+                new MarsMove(dst, src);
+            return;
+        }
+        
+        if (d == -1) {
+            new MipsAlu(MipsAlu.AluType.SUBU, dst, Register.ZERO, src);
+            return;
+        }
+        
         if (d == Integer.MIN_VALUE) {
             new MarsLi(scratch1, Integer.MIN_VALUE);
             new MipsAlu(MipsAlu.AluType.XOR, scratch1, src, scratch1);
@@ -171,7 +197,6 @@ public class DivMulStrengthReduce {
         }
     }
 
-    //Hacker's Delight (Figure 10-1) 计算正除数 d >= 3 的 32 位有符号除法魔数
     private static MagicSigned computeSignedMagic(int d) {
         long ad = d, two31 = 1L << 31;
         long anc = two31 - 1 - (two31 % ad);

@@ -107,16 +107,6 @@ public class IrModule {
     /*
     Part4:转化为Mips
      */
-    public void generateDataMips() {
-        for (IrGlobalValue globalValue : globalValues) {
-            globalValue.toMips();
-        }
-
-        for (IrConstantString stringConstant : stringConstants) {
-            stringConstant.toMips();
-        }
-    }
-
     public void toMips() {
         //生成全局变量和字符串
         generateDataMips();
@@ -137,4 +127,15 @@ public class IrModule {
         new MarsLi(Register.V0, 10);
         new MipsSyscall();
     }
+
+    public void generateDataMips() {
+        for (IrGlobalValue globalValue : globalValues) {
+            globalValue.toMips();
+        }
+
+        for (IrConstantString stringConstant : stringConstants) {
+            stringConstant.toMips();
+        }
+    }
+
 }

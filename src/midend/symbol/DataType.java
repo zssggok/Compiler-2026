@@ -15,18 +15,23 @@ public enum DataType {
     Part2:转换方法，从标识符类型到表达式类型
      */
     public static DataType fromSymbolType(SymbolType type) {
-        return switch (type) {
-            case INT, CONST_INT, STATIC_INT, INT_FUNC -> INT;
+        if (!type.isArray()) return type.baseType();
+        return switch (type.baseType()) {
+            case INT -> INT_ARRAY;
+            case CHAR -> CHAR_ARRAY;
+            default -> ERROR;
+        };
+    }
 
-            case CHAR, CONST_CHAR, STATIC_CHAR, CHAR_FUNC -> CHAR;
+    public boolean isArray() {
+        return this == INT_ARRAY || this == CHAR_ARRAY;
+    }
 
-            case INT_ARRAY, CONST_INT_ARRAY, STATIC_INT_ARRAY -> INT_ARRAY;
-
-            case CHAR_ARRAY, CONST_CHAR_ARRAY, STATIC_CHAR_ARRAY -> CHAR_ARRAY;
-
-            case VOID_FUNC -> VOID;
-
-            case ERROR -> ERROR;
+    public DataType elementType() {
+        return switch (this) {
+            case INT_ARRAY -> INT;
+            case CHAR_ARRAY -> CHAR;
+            default -> this;
         };
     }
 }

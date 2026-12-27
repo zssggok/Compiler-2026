@@ -13,6 +13,9 @@ public class CaseStmt extends Node {
         super(SyntaxType.CASE_STMT);
     }
 
+    /*
+    Part1:语法分析部分
+     */
     @Override
     public void parse() {
         if (getPresentTokenType() == TokenType.CASETK) {
@@ -32,6 +35,14 @@ public class CaseStmt extends Node {
                 getPresentTokenType() != TokenType.EOF) {
             this.addNode(new Stmt());
         }
+    }
+
+    /*
+    Part2:语义分析部分
+     */
+    @Override
+    public void visit() {
+        super.visit();
     }
 
     public Number getCaseNumber() {

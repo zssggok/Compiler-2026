@@ -17,24 +17,9 @@ public class GepInstr extends Instr {
         this.addUseValue(offset);
     }
 
-    private static IrType getElementType(IrValue pointer) {
-        IrType targetType = ((IrPointerType) pointer.getIrType()).getTargetType();
-
-        if (targetType instanceof IrArrayType arrayType) {
-            return arrayType.getElementType();
-        }
-
-        return targetType;
-    }
-
-    public IrValue getPointer() {
-        return useValueList.get(0);
-    }
-
-    public IrValue getOffset() {
-        return useValueList.get(1);
-    }
-
+    /*
+    Part1:生成LLVM
+     */
     @Override
     public String toString() {
         IrValue pointer = getPointer();
@@ -64,6 +49,9 @@ public class GepInstr extends Instr {
         return builder.toString();
     }
 
+    /*
+    Part2:生成Mips
+     */
     @Override
     public void toMips() {
         //取得数组首地址
@@ -85,5 +73,26 @@ public class GepInstr extends Instr {
 
         //保存本条 GEP 产生的指针值
         saveRegisterResult(this, Register.T2);
+    }
+
+    /*
+    Part3:基础读取接口
+     */
+    private static IrType getElementType(IrValue pointer) {
+        IrType targetType = ((IrPointerType) pointer.getIrType()).getTargetType();
+
+        if (targetType instanceof IrArrayType arrayType) {
+            return arrayType.getElementType();
+        }
+
+        return targetType;
+    }
+
+    public IrValue getPointer() {
+        return useValueList.get(0);
+    }
+
+    public IrValue getOffset() {
+        return useValueList.get(1);
     }
 }

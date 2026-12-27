@@ -13,10 +13,9 @@ public class LoadInstr extends Instr {
         this.addUseValue(pointer);
     }
 
-    public IrValue getPointer() {
-        return useValueList.get(0);
-    }
-
+    /*
+    Part1:生成LLVM
+     */
     @Override
     public String toString() {
         IrValue pointer = getPointer();
@@ -24,6 +23,9 @@ public class LoadInstr extends Instr {
         return irName + " = load " + irType + ", " + pointer.getIrType() + " " + pointer.getIrName();
     }
 
+    /*
+    Part2:生成Mips
+     */
     @Override
     public void toMips() {
         // 取得源对象地址
@@ -46,5 +48,12 @@ public class LoadInstr extends Instr {
 
         //保存本条 load 指令产生的结果
         saveRegisterResult(this, Register.T1);
+    }
+
+    /*
+    Part3:基础读取接口
+     */
+    public IrValue getPointer() {
+        return useValueList.get(0);
     }
 }

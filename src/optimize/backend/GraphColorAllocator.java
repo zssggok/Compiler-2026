@@ -12,18 +12,22 @@ import optimize.analysis.LoopAnalysis;
 
 import java.util.*;
 
-//图着色全局寄存器分配（Chaitin-Briggs + BitSet 加速 + 循环加权代价 + 跨调用感知 + Move 前瞻合并）
 public class GraphColorAllocator {
+    // 图着色全局寄存器分配
 
+    //$s寄存器池
     public static final List<Register> CALLEE_SAVED_REGS = List.of(
             Register.S0, Register.S1, Register.S2, Register.S3,
             Register.S4, Register.S5, Register.S6, Register.S7, Register.FP);
 
+    //$t寄存器池
     public static final List<Register> CALLER_SAVED_REGS = List.of(
             Register.T0, Register.T1, Register.T2, Register.T3,
             Register.T4, Register.T5, Register.T6, Register.T7, Register.V1);
 
+    //寄存器总数
     public static final int K = CALLEE_SAVED_REGS.size() + CALLER_SAVED_REGS.size();
+
     private static final int MAX_CANDIDATES = 2048;
     private static final long LIVENESS_BIT_LIMIT = 32L * 1024 * 1024;
 
@@ -44,9 +48,7 @@ public class GraphColorAllocator {
         List<IrBasicBlock> rpo = cfg.getRpoBlocks();
         LoopAnalysis loopAnalysis = rpo.size() <= 2048 ? new LoopAnalysis(function) : null;
 
-        /*
-        Part1:统计循环加权溢出代价，超大规模函数截断保留最热 MAX_CANDIDATES 个变量
-         */
+        //计算循环加权溢出代价
         Map<IrValue, Double> spillCost = new LinkedHashMap<>();
         List<IrParameter> params = function.getParameterList();
         for (IrParameter p : params) spillCost.put(p, 2.0);
@@ -84,9 +86,7 @@ public class GraphColorAllocator {
         Map<IrBasicBlock, Integer> bbToIdx = new HashMap<>(numBlocks * 2);
         for (int i = 0; i < numBlocks; i++) bbToIdx.put(rpo.get(i), i);
 
-        /*
-        Part2:BitSet 反向活跃变量分析
-         */
+        //BitSet 反向活跃变量分析
         BitSet[] useBits = new BitSet[numBlocks], defBits = new BitSet[numBlocks];
         BitSet[] liveIn = new BitSet[numBlocks], liveOut = new BitSet[numBlocks];
         for (int bi = 0; bi < numBlocks; bi++) {
@@ -123,9 +123,7 @@ public class GraphColorAllocator {
             }
         }
 
-        /*
-        Part3:构建 BitSet 冲突图、Move 亲和边与跨调用活跃集合
-         */
+        //构建冲突图、Move 亲和边与跨调用活跃集合
         BitSet[] adj = new BitSet[n];
         for (int i = 0; i < n; i++) adj[i] = new BitSet(n);
         @SuppressWarnings("unchecked")
@@ -179,9 +177,7 @@ public class GraphColorAllocator {
             }
         }
 
-        /*
-        Part4:Simplify（低度数队列）与 Select（亲和优先 + 伙伴前瞻 + 跨调用偏好）
-         */
+       //拆图压栈，分配寄存器
         int[] degree = new int[n], selectStack = new int[n];
         boolean[] removed = new boolean[n], inLowQueue = new boolean[n];
         ArrayDeque<Integer> lowQueue = new ArrayDeque<>();
@@ -254,9 +250,7 @@ public class GraphColorAllocator {
             else result.spilled.add(candidates.get(u));
         }
 
-        /*
-        Part5:汇总被调者保存与各调用点调用者保存寄存器
-         */
+        //汇总被调者保存与各调用点调用者保存寄存器
         Set<Register> usedRegs = EnumSet.noneOf(Register.class);
         usedRegs.addAll(result.regMap.values());
         for (Register r : CALLEE_SAVED_REGS) if (usedRegs.contains(r)) result.usedCalleeSaved.add(r);
@@ -274,6 +268,7 @@ public class GraphColorAllocator {
     }
 
     private static Register pickFirstAvailable(List<Register> pool, Set<Register> forbidden, Set<Register> avoid) {
+        //从寄存器池里面找到一个可以用的寄存器
         for (Register r : pool) {
             if (!forbidden.contains(r) && (avoid == null || !avoid.contains(r))) return r;
         }
@@ -281,6 +276,7 @@ public class GraphColorAllocator {
     }
 
     private static void addBitEdges(int u, BitSet live, BitSet[] adj) {
+        //给冲突图加无向边
         adj[u].or(live);
         adj[u].clear(u);
         for (int v = live.nextSetBit(0); v >= 0; v = live.nextSetBit(v + 1)) {

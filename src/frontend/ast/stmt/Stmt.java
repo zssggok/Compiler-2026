@@ -17,6 +17,7 @@ import midend.symbol.ValueSymbol;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 
 public class Stmt extends Node {
 
@@ -34,11 +35,23 @@ public class Stmt extends Node {
     }
 
     private StmtType stmtType;
+    private Cond condition;
+    private Stmt bodyStmt;
+    private Stmt elseStmt;
+    private Exp switchExp;
+    private List<CaseStmt> caseStmts = List.of();
+    private LVal assignLVal;
+    private TokenNode assignToken;
+    private Exp assignExp;
 
     public Stmt() {
         super(SyntaxType.STMT);
     }
 
+    /*
+    Part1:语法分析部分
+     */
+    @Override
     public void parse() {
         switch (getPresentTokenType()) {
             case LBRACE -> this.parseBlockStmt();
@@ -51,6 +64,7 @@ public class Stmt extends Node {
             case PRINTFTK -> this.parsePrintStmt();
             case SEMICN -> this.parseExpStmt();
             default -> {
+                //采用回溯法分辨赋值语句和
                 this.setBackPoint();
                 this.stopRecordError();
                 Node node = new Exp();
@@ -70,18 +84,21 @@ public class Stmt extends Node {
     }
 
     private void parseBlockStmt() {
+        //解析Block语句
         stmtType = StmtType.BlockStmt;
         this.addNode(new Block());
     }
 
     private void parseIfStmt() {
+        //解析If语句
         stmtType = StmtType.IfStmt;
         //if
         this.addNode(new TokenNode());
         //(
         this.addNode(new TokenNode());
         //Cond
-        this.addNode(new Cond());
+        condition = new Cond();
+        this.addNode(condition);
         //)
         if (getPresentTokenType().equals(TokenType.RPARENT)) {
             this.addNode(new TokenNode());
@@ -89,23 +106,27 @@ public class Stmt extends Node {
             this.addMissRParentError();
         }
         //stmt
-        this.addNode(new Stmt());
+        bodyStmt = new Stmt();
+        this.addNode(bodyStmt);
         if (getPresentTokenType().equals(TokenType.ELSETK)) {
             //else
             this.addNode(new TokenNode());
             //Stmt
-            this.addNode(new Stmt());
+            elseStmt = new Stmt();
+            this.addNode(elseStmt);
         }
     }
 
     private void parseWhileStmt() {
+        //解析While语句
         stmtType = StmtType.WhileStmt;
         //while
         this.addNode(new TokenNode());
         //(
         this.addNode(new TokenNode());
         //Cond
-        this.addNode(new Cond());
+        condition = new Cond();
+        this.addNode(condition);
         //)
         if (getPresentTokenType().equals(TokenType.RPARENT)) {
             this.addNode(new TokenNode());
@@ -113,17 +134,20 @@ public class Stmt extends Node {
             this.addMissRParentError();
         }
         //stmt
-        this.addNode(new Stmt());
+        bodyStmt = new Stmt();
+        this.addNode(bodyStmt);
     }
 
     private void parseSwitchStmt() {
+        //解析Switch语句
         stmtType = StmtType.SwitchStmt;
         //switch
         this.addNode(new TokenNode());
         //(
         this.addNode(new TokenNode());
         //Exp
-        this.addNode(new Exp());
+        switchExp = new Exp();
+        this.addNode(switchExp);
         //)
         if (getPresentTokenType().equals(TokenType.RPARENT)) {
             this.addNode(new TokenNode());
@@ -133,18 +157,23 @@ public class Stmt extends Node {
         //{
         this.addNode(new TokenNode());
         //case_stmt
+        ArrayList<CaseStmt> cases = new ArrayList<>();
         while (!getPresentTokenType().equals(TokenType.RBRACE)) {
-            this.addNode(new CaseStmt());
+            CaseStmt caseStmt = new CaseStmt();
+            this.addNode(caseStmt);
+            cases.add(caseStmt);
         }
+        caseStmts = List.copyOf(cases);
         //}
         this.addNode(new TokenNode());
     }
 
     private void parseBreakStmt() {
+        //解析break语句
         stmtType = StmtType.BreakStmt;
         //break
         this.addNode(new TokenNode());
-        // ;
+        //;
         if (getPresentTokenType().equals(TokenType.SEMICN)) {
             this.addNode(new TokenNode());
         } else {
@@ -153,10 +182,11 @@ public class Stmt extends Node {
     }
 
     private void parseContinueStmt() {
+        //解析continue语句
         stmtType = StmtType.ContinueStmt;
         //continue
         this.addNode(new TokenNode());
-        // ;
+        //;
         if (getPresentTokenType().equals(TokenType.SEMICN)) {
             this.addNode(new TokenNode());
         } else {
@@ -165,6 +195,7 @@ public class Stmt extends Node {
     }
 
     private void parseReturnStmt() {
+        //解析return语句
         stmtType = StmtType.ReturnStmt;
         //return
         this.addNode(new TokenNode());
@@ -172,7 +203,7 @@ public class Stmt extends Node {
             //exp
             this.addNode(new Exp());
         }
-        // ;
+        //;
         if (getPresentTokenType().equals(TokenType.SEMICN)) {
             this.addNode(new TokenNode());
         } else {
@@ -181,6 +212,7 @@ public class Stmt extends Node {
     }
 
     private void parsePrintStmt() {
+        //解析print语句
         stmtType = StmtType.PrintStmt;
         //printf
         this.addNode(new TokenNode());
@@ -188,7 +220,7 @@ public class Stmt extends Node {
         this.addNode(new TokenNode());
         //StringConst
         this.addNode(new StringConst());
-
+        //参数
         while (getPresentTokenType().equals(TokenType.COMMA)) {
             //,
             this.addNode(new TokenNode());
@@ -201,7 +233,6 @@ public class Stmt extends Node {
         } else {
             this.addMissRParentError();
         }
-
         //;
         if (getPresentTokenType().equals(TokenType.SEMICN)) {
             this.addNode(new TokenNode());
@@ -211,6 +242,7 @@ public class Stmt extends Node {
     }
 
     private void parseExpStmt() {
+        //解析Exp语句
         stmtType = StmtType.ExpStmt;
         if (SyntaxCheck.isExpStart(getPresentTokenType())) {
             //exp
@@ -225,13 +257,17 @@ public class Stmt extends Node {
     }
 
     private void parseAssignStmt() {
+        //解析Assign语句
         stmtType = StmtType.AssignStmt;
         //lval
-        this.addNode(new LVal());
+        assignLVal = new LVal();
+        this.addNode(assignLVal);
         //=
-        this.addNode(new TokenNode());
+        assignToken = new TokenNode();
+        this.addNode(assignToken);
         //exp
-        this.addNode(new Exp());
+        assignExp = new Exp();
+        this.addNode(assignExp);
         //;
         if (getPresentTokenType().equals(TokenType.SEMICN)) {
             this.addNode(new TokenNode());
@@ -240,6 +276,9 @@ public class Stmt extends Node {
         }
     }
 
+    /*
+    Part2:语义分析部分
+     */
     @Override
     public void visit() {
         //记录进入状态
@@ -295,32 +334,10 @@ public class Stmt extends Node {
         }
     }
 
-    /*
-    Part3:检查各个组分的语义是否正确
-     */
-    private void checkAssignment() {
-        LVal left = (LVal) components.get(0);
-        Exp right = (Exp) components.get(2);
-
-        DataType leftType = left.getDataType();
-        DataType rightType = right.getDataType();
-
-        // 子表达式已经出错，不因此追加类型错误
-        if (leftType == DataType.ERROR || rightType == DataType.ERROR) {
-            return;
-        }
-
-        if (leftType != rightType) {
-            TokenNode assign = (TokenNode) components.get(1);
-            //e类错误：赋值语句左右类型不同
-            addSemanticError(assign.getLine(), 'e');
-        }
-    }
-
+    //检查各个语句的语义正确性
     private boolean checkConstAssignment() {
         //检查是否给常量赋值
-        LVal left = (LVal) components.get(0);
-        ValueSymbol symbol = left.getSymbol();
+        ValueSymbol symbol = assignLVal.getSymbol();
 
         // 左值未定义或不是变量时，前面已经报错
         if (symbol == null) {
@@ -329,15 +346,31 @@ public class Stmt extends Node {
 
         if (symbol.isConst()) {
             //h类错误：给常量类型重新赋值
-            addSemanticError(left.getLine(), 'h');
+            addSemanticError(assignLVal.getLine(), 'h');
             return true;
         }
 
         return false;
     }
 
+    private void checkAssignment() {
+        //检查赋值语句类型是否匹配
+        DataType leftType = assignLVal.getDataType();
+        DataType rightType = assignExp.getDataType();
+
+        // 子表达式已经出错，不因此追加类型错误
+        if (leftType == DataType.ERROR || rightType == DataType.ERROR) {
+            return;
+        }
+
+        if (leftType != rightType) {
+            //e类错误：赋值语句左右类型不同
+            addSemanticError(assignToken.getLine(), 'e');
+        }
+    }
+
     private void checkReturnType() {
-        //保存当前函数的返回类型
+        //检查返回值类型和函数类型是否匹配
         DataType expectedType = SymbolManager.getCurrentReturnType();
 
         if (expectedType == DataType.ERROR) {
@@ -362,25 +395,26 @@ public class Stmt extends Node {
         TokenNode returnToken = (TokenNode) components.get(0);
 
         if (expectedType == DataType.VOID) {
-            //f类错误：预期是void，但是仍然有返回值的表达式
+            //f类错误:预期是void，但是仍然有返回值的表达式
             addSemanticError(returnToken.getLine(), 'f');
             return;
         }
 
-        //如果宇奇返回类型不是void，则进行下一步检测
+        //如果预期返回类型不是void，则进行下一步检测
         DataType actualType = returnExp.getDataType();
         if (actualType == DataType.ERROR) {
             return;
         }
         if (actualType != expectedType) {
-            //e类错误：返回值类型和预期返回类型不一致
+            //e类错误:返回值类型和预期返回类型不一致
             addSemanticError(returnToken.getLine(), 'e');
         }
     }
 
     private void checkSwitchType() {
+        //判断switch中exp的类型和case中number的类型是否一致
         //提取exp，然后计算出表达式类型
-        Exp expression = (Exp) components.get(2);
+        Exp expression = switchExp;
         DataType switchType = expression.getDataType();
 
         if (switchType == DataType.ERROR) {
@@ -389,48 +423,36 @@ public class Stmt extends Node {
         }
 
         if (switchType != DataType.INT && switchType != DataType.CHAR) {
-            //e类错误：switch表达式类型既不是int，也不是char
+            //e类错误:switch表达式类型既不是int，也不是char
             addSemanticError(expression.getLine(), 'e');
             return;
         }
 
-        for (Node child : components) {
-            if (child instanceof CaseStmt) {
-                //检查每个caseNumber是不是和前面的exp类型相同
-                CaseStmt caseStmt = (CaseStmt) child;
-                Number number = caseStmt.getCaseNumber();
-
-
-                if (number == null) {
-                    //default分支，不一定在最后
-                    continue;
-                }
-
-                DataType caseType = number.getDataType();
-                if (caseType != DataType.ERROR && caseType != switchType) {
-                    //e类错误：switch表达式类型和caseNumber类型不一致
-                    addSemanticError(number.getLine(), 'e');
-                }
+        for (CaseStmt caseStmt : caseStmts) {
+            Number number = caseStmt.getCaseNumber();
+            //default没有number
+            if (number == null) continue;
+            //判断case的类型和switch后面的类型是否一致
+            DataType caseType = number.getDataType();
+            if (caseType != DataType.ERROR && caseType != switchType) {
+                //e类错误:switch语句中case的Number类型与switch表达式类型不一致
+                addSemanticError(number.getLine(), 'e');
             }
         }
     }
 
     private void checkDuplicateCases() {
+        //判断switch里面是否有重复的case number或者重复的default
         HashSet<Integer> caseValues = new HashSet<>();
         boolean hasDefault = false;
 
-        for (Node child : components) {
-            if (!(child instanceof CaseStmt)) {
-                continue;
-            }
-
-            CaseStmt caseStmt = (CaseStmt) child;
+        for (CaseStmt caseStmt : caseStmts) {
             Number number = caseStmt.getCaseNumber();
 
             if (number == null) {
                 // default 分支
                 if (hasDefault) {
-                    //n类错误：出现了多个default
+                    //n类错误:出现了多个default
                     addSemanticError(caseStmt.getLine(), 'n');
                 }
                 hasDefault = true;
@@ -438,7 +460,7 @@ public class Stmt extends Node {
                 // case 分支
                 int value = number.getValue();
                 if (!caseValues.add(value)) {
-                    //n类错误：出现了重复的caseNumber
+                    //n类错误:出现了重复的caseNumber
                     addSemanticError(caseStmt.getLine(), 'n');
                 }
             }
@@ -446,6 +468,7 @@ public class Stmt extends Node {
     }
 
     private void checkPrintfType() {
+        //判断printf中格式字符和表达式是否匹配
         StringConst string = (StringConst) components.get(2);
 
         ArrayList<DataType> expectedTypes = getPrintfTypes(string.getTokenString());
@@ -458,7 +481,7 @@ public class Stmt extends Node {
         }
 
         if (expectedTypes.size() != actualParams.size()) {
-            //l类错误：格式字符与表达式个数不匹配
+            //l类错误:格式字符与表达式个数不匹配
             TokenNode printfToken = (TokenNode) components.get(0);
             addSemanticError(printfToken.getLine(), 'l');
             return;
@@ -474,7 +497,7 @@ public class Stmt extends Node {
             }
 
             if (actualType != expectedTypes.get(i)) {
-                //e类错误：格式符与对应参数类型不一致
+                //e类错误:格式符与对应参数类型不一致
                 addSemanticError(argument.getLine(), 'e');
                 return;
             }
@@ -510,22 +533,24 @@ public class Stmt extends Node {
     }
 
     private void checkBreakContinue() {
+        //检查break和continue是否出现在合适的位置
         TokenNode keyword = (TokenNode) components.get(0);
 
         if (stmtType == StmtType.BreakStmt) {
             if (!SymbolManager.canBreak()) {
-                //m类错误：在非循环块或者非switch块中使用break
+                //m类错误:在非循环块或者非switch块中使用break
                 addSemanticError(keyword.getLine(), 'm');
             }
         } else if (stmtType == StmtType.ContinueStmt) {
             if (!SymbolManager.canContinue()) {
-                //m类错误，在非循环块中使用continue
+                //m类错误:在非循环块中使用continue
                 addSemanticError(keyword.getLine(), 'm');
             }
         }
     }
 
     public boolean isReturnStmt() {
+        //由BlockItem调用,判断改Stmt是否为Return
         return stmtType == StmtType.ReturnStmt;
     }
 
@@ -542,19 +567,18 @@ public class Stmt extends Node {
                 return (Exp) child;
             }
         }
-
         //没有返回表达式
         return null;
     }
 
     public LVal getAssignLVal() {
         //获取被赋值的LVal
-        return (LVal) components.get(0);
+        return assignLVal;
     }
 
     public Exp getAssignExp() {
-        //获取赋值用的Exp
-        return (Exp) components.get(2);
+        //获取用于赋值的表达式
+        return assignExp;
     }
 
     public Block getBlockStmtBlock() {
@@ -563,7 +587,7 @@ public class Stmt extends Node {
     }
 
     public Exp getExpStmtExp() {
-        //获取ExpStmt。空语句返回 null
+        //获取ExpStmt
         for (Node child : components) {
             if (child instanceof Exp) {
                 return (Exp) child;
@@ -591,58 +615,27 @@ public class Stmt extends Node {
     }
 
     public Cond getCondition() {
-        //获取if和while的条件
-        for (Node child : components) {
-            if (child instanceof Cond) {
-                return (Cond) child;
-            }
-        }
-        throw new IllegalStateException("当前语句没有条件");
+        //获取condition语句
+        return condition;
     }
 
-
     public Stmt getBodyStmt() {
-        //获取if的then语句，或while的循环体
-        for (Node child : components) {
-            if (child instanceof Stmt) {
-                return (Stmt) child;
-            }
-        }
-
-        throw new IllegalStateException("当前语句没有主体语句");
+        //获取主Stmt
+        return bodyStmt;
     }
 
     public Stmt getElseStmt() {
-        //if的else语句，没有则返回null
-        int count = 0;
-
-        for (Node child : components) {
-            if (child instanceof Stmt) {
-                count++;
-                if (count == 2) {
-                    return (Stmt) child;
-                }
-            }
-        }
-
-        return null;
+        //获取else接着的Stmt
+        return elseStmt;
     }
 
     public Exp getSwitchExp() {
-        //获取switch的exp
-        return (Exp) components.get(2);
+        //获取Switch的Exp
+        return switchExp;
     }
 
-    public ArrayList<CaseStmt> getCaseStmts() {
-        //获取switch的casestmt
-        ArrayList<CaseStmt> cases = new ArrayList<>();
-
-        for (Node child : components) {
-            if (child instanceof CaseStmt) {
-                cases.add((CaseStmt) child);
-            }
-        }
-
-        return cases;
+    public List<CaseStmt> getCaseStmts() {
+        //获取CaseStmt
+        return caseStmts;
     }
 }

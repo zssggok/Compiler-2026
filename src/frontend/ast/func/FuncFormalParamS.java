@@ -15,6 +15,9 @@ public class FuncFormalParamS extends Node {
         super(SyntaxType.FUNC_FORMAL_PARAM_S);
     }
 
+    /*
+    Part1:语法恩熙部分
+     */
     @Override
     public void parse() {
         //func_f_param
@@ -27,10 +30,9 @@ public class FuncFormalParamS extends Node {
         }
     }
 
-    public ArrayList<ValueSymbol> getFormalParams() {
-        return formalParams;
-    }
-
+    /*
+    Part2:语义分析部分
+     */
     @Override
     public void visit() {
         formalParams.clear();
@@ -43,5 +45,9 @@ public class FuncFormalParamS extends Node {
                 formalParams.add(param.getSymbol());
             }
         }
+    }
+
+    public ArrayList<ValueSymbol> getFormalParams() {
+        return formalParams;
     }
 }

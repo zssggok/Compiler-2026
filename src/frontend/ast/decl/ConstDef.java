@@ -12,13 +12,16 @@ import midend.symbol.*;
 import java.util.ArrayList;
 
 public class ConstDef extends Node {
-    private String baseType;
+    private DataType baseType;
     private ValueSymbol symbol;
 
     public ConstDef() {
         super(SyntaxType.CONST_DEF);
     }
 
+    /*
+    Part1:语法分析部分
+     */
     public void parse() {
         //Ident
         this.addNode(new Ident());
@@ -41,10 +44,17 @@ public class ConstDef extends Node {
         this.addNode(new ConstInitVal());
     }
 
+    /*
+    Part2:语义分析部分
+     */
+    public void setBaseType(DataType baseType) {
+        this.baseType = baseType;
+    }
+
     public void visit() {
         super.visit();
 
-        //获取标识符
+        //获取标识符（综合属性）
         Ident ident = (Ident) this.components.get(0);
 
         //判断是不是数组
@@ -53,6 +63,7 @@ public class ConstDef extends Node {
             if (child instanceof TokenNode) {
                 TokenNode tokenNode = (TokenNode) child;
                 if (tokenNode.getToken().getType().equals(TokenType.LBRACK)) {
+                    //看到[，就可以判断是数组
                     isArray = true;
                     break;
                 }
@@ -75,10 +86,11 @@ public class ConstDef extends Node {
         }
 
         //检查initializer和申明的类型是否一致
-        DataType expectedType = "int".equals(baseType) ? DataType.INT : DataType.CHAR;
+        DataType expectedType = baseType;
         for (Node child : components) {
             if (child instanceof ConstInitVal) {
                 ConstInitVal initVal = (ConstInitVal) child;
+                //因为initVal里面可能又多个表达式，所以传递下去更好
                 initVal.checkType(expectedType);
             }
         }
@@ -92,6 +104,7 @@ public class ConstDef extends Node {
         SymbolManager.addSymbol(this.symbol);
 
         if (!hasErrors()) {
+            //截至目前，程序还没有错误（子节点已全部遍历）
             if (isArray) {
                 //数组,先保存长度
                 for (Node child : components) {
@@ -114,23 +127,20 @@ public class ConstDef extends Node {
         }
     }
 
-    public void setBaseType(String baseType) {
-        this.baseType = baseType;
-    }
-
-    public ValueSymbol getSymbol() {
-        return symbol;
-    }
-
     private ArrayList<Integer> completeInitialValues(ArrayList<Integer> values) {
         //填充默认的0
         int size = symbol.isArray() ? symbol.getArrayLength() : 1;
 
         ArrayList<Integer> completed = new ArrayList<>();
-
         for (int i = 0; i < size; i++) {
             completed.add(i < values.size() ? values.get(i) : 0);
         }
         return completed;
     }
+
+    //给Visitor提供的读取接口
+    public ValueSymbol getSymbol() {
+        return symbol;
+    }
+
 }

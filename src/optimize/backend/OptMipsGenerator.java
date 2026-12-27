@@ -34,6 +34,7 @@ public class OptMipsGenerator {
     private static final Register[] ARG_REGS = {Register.A0, Register.A1, Register.A2, Register.A3};
 
     private static class FuncContext {
+        AluInstr lastHardwareDivide;
         final IrFunction function;
         final GraphColorAllocator.AllocationResult alloc;
         final Set<IrValue> nonNegativeValues;
@@ -78,8 +79,10 @@ public class OptMipsGenerator {
     private static void generateFunction(IrFunction func, Set<IrValue> nonNeg) {
         if (func.getBasicBlocks().isEmpty()) return;
 
-        Set<CompareInstr> fusedCompares = findFusedCompares(func);
-        Map<GepInstr, FoldedAddr> foldedGeps = findFoldedGeps(func);
+        Set<CompareInstr> fusedCompares = OptimizeConfig.ENABLE_COMPARE_BRANCH_FUSION
+                ? findFusedCompares(func) : Set.of();
+        Map<GepInstr, FoldedAddr> foldedGeps = OptimizeConfig.ENABLE_ADDRESS_FOLDING
+                ? findFoldedGeps(func) : Map.of();
         Set<Instr> allFolded = new HashSet<>(fusedCompares);
         allFolded.addAll(foldedGeps.keySet());
 
@@ -93,7 +96,8 @@ public class OptMipsGenerator {
         layoutStackFrame(ctx);
 
         new MipsLabel(func.getMipsLabel());
-        Set<IrBasicBlock> emittedEarly = tryEmitEarlyReturnFastPath(ctx);
+        Set<IrBasicBlock> emittedEarly = OptimizeConfig.ENABLE_SHRINK_WRAPPING
+                ? tryEmitEarlyReturnFastPath(ctx) : Set.of();
         emitPrologue(ctx);
 
         List<IrBasicBlock> blocks = func.getBasicBlocks();
@@ -102,16 +106,19 @@ public class OptMipsGenerator {
             if (emittedEarly.contains(bb)) continue;
 
             IrBasicBlock nextBB = null;
-            for (int j = i + 1; j < blocks.size(); j++) {
-                if (!emittedEarly.contains(blocks.get(j))) { nextBB = blocks.get(j); break; }
+            if (OptimizeConfig.ENABLE_FALLTHROUGH) {
+                for (int j = i + 1; j < blocks.size(); j++) {
+                    if (!emittedEarly.contains(blocks.get(j))) { nextBB = blocks.get(j); break; }
+                }
             }
             new MipsLabel(bb.getMipsLabel());
+            ctx.lastHardwareDivide = null;
 
             List<Instr> instrs = bb.getInstrList();
             for (int k = 0; k < instrs.size(); k++) {
                 Instr instr = instrs.get(k);
                 if (ctx.fusedCompares.contains(instr) || ctx.foldedGeps.containsKey(instr)) continue;
-                if (instr instanceof CallInstr call && k + 1 == instrs.size() - 1
+                if (OptimizeConfig.ENABLE_TAIL_CALLS && instr instanceof CallInstr call && k + 1 == instrs.size() - 1
                         && instrs.get(k + 1) instanceof ReturnInstr ret && isTailCallEligible(call, ret, ctx)) {
                     emitTailCall(call, ctx);
                     break;
@@ -132,7 +139,8 @@ public class OptMipsGenerator {
 
         List<Instr> entryInstrs = entry.getInstrList();
         if (entryInstrs.size() != 2 || !(entryInstrs.get(0) instanceof CompareInstr cmp)
-                || !(entryInstrs.get(1) instanceof BranchInstr br) || !ctx.fusedCompares.contains(cmp)) {
+                || !(entryInstrs.get(1) instanceof BranchInstr br) || br.getCondition() != cmp
+                || cmp.getUseList().size() != 1) {
             return Collections.emptySet();
         }
         if (!isEntryArgOrConst(cmp.getValueL(), ctx.function) || !isEntryArgOrConst(cmp.getValueR(), ctx.function)) {
@@ -152,7 +160,7 @@ public class OptMipsGenerator {
             return Collections.emptySet();
         }
 
-        String prologueLabel = ctx.function.getMipsLabel() + "__prologue";
+        String prologueLabel = MipsBuilder.nextInternalLabel();
         CompareInstr.CompareOp goSlowOp = fastOnTrue ? OptUtil.invertCompareOp(cmp.getCompareOp()) : cmp.getCompareOp();
         emitCompareBranch(goSlowOp, cmp.getValueL(), cmp.getValueR(), prologueLabel,
                 (v, s) -> getEntryArgReg(v, s, ctx.function));
@@ -287,6 +295,11 @@ public class OptMipsGenerator {
     Part2:指令翻译（ALU / Compare / Branch / Load / Store / GEP / Call / IO）
      */
     private static void emitInstr(Instr instr, IrBasicBlock nextBB, FuncContext ctx) {
+        // Calls and multiply can clobber HI/LO; a move can redefine an SSA-destruction operand.
+        if (instr instanceof CallInstr || instr instanceof IoInstr || instr instanceof MoveInstr
+                || instr instanceof GepInstr) {
+            ctx.lastHardwareDivide = null;
+        }
         if (instr instanceof AluInstr alu) emitAlu(alu, ctx);
         else if (instr instanceof CompareInstr cmp) emitCompare(cmp, ctx);
         else if (instr instanceof BranchInstr br) emitBranch(br, nextBB, ctx);
@@ -327,7 +340,8 @@ public class OptMipsGenerator {
         } else if (instr instanceof GetStringInstr gs) {
             loadValueInto(gs.getBuffer(), Register.A0, ctx);
             loadValueInto(gs.getMaxLen(), Register.A1, ctx);
-            new MarsLi(Register.V0, 8); new MipsSyscall();
+            new MarsLi(Register.V0, 8);
+            new MipsSyscall();
         } else if (instr instanceof PrintIntInstr pi) {
             loadValueInto(pi.getPrintValue(), Register.A0, ctx); new MarsLi(Register.V0, 1); new MipsSyscall();
         } else if (instr instanceof PrintCharInstr pc) {
@@ -357,6 +371,7 @@ public class OptMipsGenerator {
         IrValue valL = alu.getValueL(), valR = alu.getValueR();
         Integer cL = OptUtil.getConstInt(valL), cR = OptUtil.getConstInt(valR);
         AluInstr.AluType op = alu.getAluOp();
+        if (op == AluInstr.AluType.MUL) ctx.lastHardwareDivide = null;
 
         //1. 常量乘/除/取模强度削弱
         if (OptimizeConfig.ENABLE_DIV_MUL_OPT) {
@@ -367,6 +382,7 @@ public class OptMipsGenerator {
                 return;
             }
             if ((op == AluInstr.AluType.SDIV || op == AluInstr.AluType.SREM) && cR != null && cR != 0) {
+                ctx.lastHardwareDivide = null;
                 Register src = ensureInReg(valL, Register.V0, ctx);
                 boolean nonNeg = ctx.nonNegativeValues.contains(valL);
                 if (op == AluInstr.AluType.SDIV) DivMulStrengthReduce.emitSignedDivConst(dst, src, cR, nonNeg, SCRATCH1, SCRATCH2);
@@ -376,14 +392,30 @@ public class OptMipsGenerator {
             }
         }
 
+        if (op == AluInstr.AluType.SDIV || op == AluInstr.AluType.SREM) {
+            AluInstr previous = ctx.lastHardwareDivide;
+            if (!OptimizeConfig.ENABLE_DIV_REM_REUSE || previous == null
+                    || !OptUtil.sameValue(previous.getValueL(), valL)
+                    || !OptUtil.sameValue(previous.getValueR(), valR)) {
+                Register dividend = ensureInReg(valL, SCRATCH1, ctx);
+                Register divisor = ensureInReg(valR, SCRATCH2, ctx);
+                new MipsMdu(MipsMdu.MduType.DIV, dividend, divisor);
+                ctx.lastHardwareDivide = alu;
+            }
+            new MipsMdu(op == AluInstr.AluType.SDIV ? MipsMdu.MduType.MFLO : MipsMdu.MduType.MFHI, dst);
+            storeIfSpilled(alu, dst, ctx);
+            return;
+        }
+
         //2. 立即数指令选择
-        if (op == AluInstr.AluType.ADD && (cR != null && OptUtil.isSigned16(cR) || cL != null && OptUtil.isSigned16(cL))) {
+        if (OptimizeConfig.ENABLE_IMMEDIATE_SELECTION && op == AluInstr.AluType.ADD
+                && (cR != null && OptUtil.isSigned16(cR) || cL != null && OptUtil.isSigned16(cL))) {
             boolean rightConst = cR != null && OptUtil.isSigned16(cR);
             new MipsAlu(MipsAlu.AluType.ADDIU, dst, ensureInReg(rightConst ? valL : valR, SCRATCH1, ctx), rightConst ? cR : cL);
             storeIfSpilled(alu, dst, ctx);
             return;
         }
-        if (op == AluInstr.AluType.SUB) {
+        if (OptimizeConfig.ENABLE_IMMEDIATE_SELECTION && op == AluInstr.AluType.SUB) {
             if (cR != null && cR != Integer.MIN_VALUE && OptUtil.isSigned16(-cR)) {
                 new MipsAlu(MipsAlu.AluType.ADDIU, dst, ensureInReg(valL, SCRATCH1, ctx), -cR);
                 storeIfSpilled(alu, dst, ctx);
@@ -395,14 +427,18 @@ public class OptMipsGenerator {
                 return;
             }
         }
-        if ((op == AluInstr.AluType.AND || op == AluInstr.AluType.OR || op == AluInstr.AluType.XOR) && cR != null && OptUtil.isUnsigned16(cR)) {
+        if (OptimizeConfig.ENABLE_IMMEDIATE_SELECTION
+                && (op == AluInstr.AluType.AND || op == AluInstr.AluType.OR || op == AluInstr.AluType.XOR)
+                && cR != null && OptUtil.isUnsigned16(cR)) {
             MipsAlu.AluType immOp = op == AluInstr.AluType.AND ? MipsAlu.AluType.ANDI
                     : (op == AluInstr.AluType.OR ? MipsAlu.AluType.ORI : MipsAlu.AluType.XORI);
             new MipsAlu(immOp, dst, ensureInReg(valL, SCRATCH1, ctx), cR);
             storeIfSpilled(alu, dst, ctx);
             return;
         }
-        if ((op == AluInstr.AluType.SHL || op == AluInstr.AluType.LSHR || op == AluInstr.AluType.ASHR) && cR != null) {
+        if (OptimizeConfig.ENABLE_IMMEDIATE_SELECTION
+                && (op == AluInstr.AluType.SHL || op == AluInstr.AluType.LSHR || op == AluInstr.AluType.ASHR)
+                && cR != null) {
             MipsAlu.AluType shOp = op == AluInstr.AluType.SHL ? MipsAlu.AluType.SLL
                     : (op == AluInstr.AluType.LSHR ? MipsAlu.AluType.SRL : MipsAlu.AluType.SRA);
             new MipsAlu(shOp, dst, ensureInReg(valL, SCRATCH1, ctx), cR & 31);
@@ -416,8 +452,7 @@ public class OptMipsGenerator {
             case ADD -> new MipsAlu(MipsAlu.AluType.ADDU, dst, rL, rR);
             case SUB -> new MipsAlu(MipsAlu.AluType.SUBU, dst, rL, rR);
             case MUL -> new MipsAlu(MipsAlu.AluType.MUL, dst, rL, rR);
-            case SDIV -> { new MipsMdu(MipsMdu.MduType.DIV, rL, rR); new MipsMdu(MipsMdu.MduType.MFLO, dst); }
-            case SREM -> { new MipsMdu(MipsMdu.MduType.DIV, rL, rR); new MipsMdu(MipsMdu.MduType.MFHI, dst); }
+            case SDIV, SREM -> throw new IllegalStateException("Division must use HI/LO");
             case AND -> new MipsAlu(MipsAlu.AluType.AND, dst, rL, rR);
             case OR -> new MipsAlu(MipsAlu.AluType.OR, dst, rL, rR);
             case XOR -> new MipsAlu(MipsAlu.AluType.XOR, dst, rL, rR);
@@ -433,7 +468,8 @@ public class OptMipsGenerator {
         Register dst = getDstRegOrScratch(cmp, SCRATCH1, ctx);
         IrValue valL = cmp.getValueL(), valR = cmp.getValueR();
         Integer cR = OptUtil.getConstInt(valR);
-        if (cmp.getCompareOp() == CompareInstr.CompareOp.SLT && cR != null && OptUtil.isSigned16(cR)) {
+        if (OptimizeConfig.ENABLE_IMMEDIATE_SELECTION
+                && cmp.getCompareOp() == CompareInstr.CompareOp.SLT && cR != null && OptUtil.isSigned16(cR)) {
             new MipsAlu(MipsAlu.AluType.SLTI, dst, ensureInReg(valL, SCRATCH1, ctx), cR);
             storeIfSpilled(cmp, dst, ctx);
             return;
@@ -467,7 +503,7 @@ public class OptMipsGenerator {
         if (fallTarget != nextBB) new MipsJump(MipsJump.JumpType.J, fallTarget.getMipsLabel());
     }
 
-    //统一融合比较分支生成（供普通分支与 Shrink-Wrapping 共用）
+    //统一融合比较分支生成
     private static void emitCompareBranch(CompareInstr.CompareOp op, IrValue valL, IrValue valR, String label,
                                           BiFunction<IrValue, Register, Register> loader) {
         Integer cL = OptUtil.getConstInt(valL), cR = OptUtil.getConstInt(valR);
@@ -488,7 +524,7 @@ public class OptMipsGenerator {
             }
             return;
         }
-        if (cR != null) {
+        if (OptimizeConfig.ENABLE_IMMEDIATE_SELECTION && cR != null) {
             if ((op == CompareInstr.CompareOp.SLT || op == CompareInstr.CompareOp.SGE) && OptUtil.isSigned16(cR)) {
                 new MipsAlu(MipsAlu.AluType.SLTI, SCRATCH1, loader.apply(valL, SCRATCH1), cR);
                 new MipsBranch(op == CompareInstr.CompareOp.SLT ? MipsBranch.BranchType.BNE : MipsBranch.BranchType.BEQ, SCRATCH1, Register.ZERO, label);

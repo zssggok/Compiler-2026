@@ -20,6 +20,9 @@ public class LVal extends Node {
         super(SyntaxType.LVAL_EXP);
     }
 
+    /*
+    Part1:语法分析部分
+     */
     @Override
     public void parse() {
         //Ident
@@ -38,6 +41,9 @@ public class LVal extends Node {
         }
     }
 
+    /*
+    Part2:语义分析部分
+     */
     @Override
     public void visit() {
         //先遍历子节点
@@ -50,12 +56,12 @@ public class LVal extends Node {
         //判断符号是否合法
         int line = ident.getLine();
         if (found == null) {
-            //c类错误：没有找到相应符号
+            //c类错误:没有找到相应符号
             addSemanticError(line, 'c');
             return;
         }
         if (!(found instanceof ValueSymbol)) {
-            //e类错误：函数名当作变量使用
+            //e类错误:函数名当作变量使用
             addSemanticError(line, 'e');
             return;
         }
@@ -86,9 +92,7 @@ public class LVal extends Node {
             if (indexType == DataType.ERROR) {
                 //下标已经出错，不追加连锁错误
                 return;
-            }
-
-            if (indexType != DataType.INT) {
+            } else if (indexType != DataType.INT) {
                 //e类错误：下标不是int
                 addSemanticError(line, 'e');
                 return;

@@ -43,7 +43,7 @@ public class VisitorDecl {
     }
 
     /*
-    Part1:处理变量
+    Part1:处理常量
      */
     public static void visitConstDecl(ConstDecl constDecl) {
         for (Node child : constDecl.getComponents()) {
@@ -231,7 +231,7 @@ public class VisitorDecl {
 
     private static IrType getScalarType(ValueSymbol symbol) {
         //获取标量类型
-        return symbol.isChar() ? IrBaseType.INT8 : IrBaseType.INT32;
+        return IrTypeConverter.toIrScalar(symbol.getSymbolType().baseType());
     }
 
     private static IrType getObjectType(ValueSymbol symbol) {

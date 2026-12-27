@@ -6,6 +6,7 @@ import frontend.ast.func.FuncRealParamS;
 import frontend.ast.token.BType;
 import frontend.ast.token.Ident;
 import frontend.ast.token.TokenNode;
+import frontend.ast.value.Number;
 import frontend.lexer.TokenType;
 import frontend.parser.SyntaxCheck;
 import midend.symbol.DataType;
@@ -23,6 +24,9 @@ public class UnaryExp extends Node {
         super(SyntaxType.UNARY_EXP);
     }
 
+    /*
+    Part1:语法分析部分
+     */
     @Override
     public void parse() {
         if (SyntaxCheck.isFuncCallStart(getPresentTokenType(), peek(1).getType())) {
@@ -66,6 +70,9 @@ public class UnaryExp extends Node {
         }
     }
 
+    /*
+    Part2:语义分析部分
+     */
     @Override
     public void visit() {
         //遍历子节点
@@ -101,18 +108,14 @@ public class UnaryExp extends Node {
         } else {
             //强制类型转换
             BType btype = (BType) components.get(1);
-            // 右括号缺失时，子节点数量会变化，因此取最后一个
+            //右括号缺失时，子节点数量会变化，因此取最后一个
             UnaryExp operand = (UnaryExp) components.get(components.size() - 1);
 
             if (operand.getDataType() == DataType.ERROR) {
                 return;
             }
 
-            if ("int".equals(btype.getTokenString())) {
-                dataType = DataType.INT;
-            } else {
-                dataType = DataType.CHAR;
-            }
+            dataType = btype.getDataType();
         }
     }
 
@@ -122,12 +125,12 @@ public class UnaryExp extends Node {
         //检查标识符是否合法
         Symbol found = SymbolManager.findSymbol(ident.getTokenString());
         if (found == null) {
-            //c类错误：函数名字未定义
+            //c类错误:函数名字未定义
             addSemanticError(line, 'c');
             return;
         }
         if (!(found instanceof FuncSymbol)) {
-            //e类错误：变量被当作函数调用
+            //e类错误:变量被当作函数调用
             addSemanticError(line, 'e');
             return;
         }
@@ -147,7 +150,7 @@ public class UnaryExp extends Node {
 
         //检查参数数量是否对应
         if (actualParams.size() != this.functionSymbol.getParamCount()) {
-            // d类错误:参数数量不同
+            //d类错误:参数数量不同
             addSemanticError(line, 'd');
             return;
         }
@@ -181,16 +184,17 @@ public class UnaryExp extends Node {
         return dataType;
     }
 
-    public FuncSymbol getFunctionSymbol() {
-        return functionSymbol;
-    }
+
 
     public int calculateConstValue() {
+        //先判断是不是那个最小的int值
+        if (isMinIntLiteral()) {
+            return Integer.MIN_VALUE;
+        }
         Node first = components.get(0);
 
         if (first instanceof PrimaryExp) {
             return ((PrimaryExp) first).calculateConstValue();
-
         }
         else if (first instanceof UnaryOp) {
             UnaryOp operator = (UnaryOp) first;
@@ -208,9 +212,31 @@ public class UnaryExp extends Node {
             return dataType == DataType.CHAR ? result & 0xFF : result;
         }
         else {
+            //类型转换
             UnaryExp operand = (UnaryExp) components.get(components.size() - 1);
             int result = operand.calculateConstValue();
             return dataType == DataType.CHAR ? result & 0xFF : result;
         }
+    }
+
+    public boolean isMinIntLiteral() {
+        if (!(components.get(0) instanceof UnaryOp operator)
+                || operator.getToken().getType() != TokenType.MINU) {
+            return false;
+        }
+
+        UnaryExp operand = (UnaryExp) components.get(1);
+        if (!(operand.components.get(0) instanceof PrimaryExp primary)
+                || !(primary.getComponents().get(0) instanceof Number number)) {
+            return false;
+        }
+
+        Long magnitude = number.getValueLong();
+        return magnitude != null && -magnitude == Integer.MIN_VALUE;
+    }
+
+    //给Visitot提供的读取接口
+    public FuncSymbol getFunctionSymbol() {
+        return functionSymbol;
     }
 }

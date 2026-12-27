@@ -43,17 +43,6 @@ public class OptUtil {
     /*
     Part2:比较符变换
      */
-    public static String compareOpToStr(CompareInstr.CompareOp op) {
-        return switch (op) {
-            case EQ -> "==";
-            case NE -> "!=";
-            case SGT -> ">";
-            case SGE -> ">=";
-            case SLT -> "<";
-            case SLE -> "<=";
-        };
-    }
-
     public static CompareInstr.CompareOp invertCompareOp(CompareInstr.CompareOp op) {
         return switch (op) {
             case EQ -> CompareInstr.CompareOp.NE;
@@ -84,7 +73,7 @@ public class OptUtil {
             return new AluInstr(IrBuilder.nextOptVarName(), alu.getAluOp(),
                     mapVal(alu.getValueL(), map), mapVal(alu.getValueR(), map));
         } else if (old instanceof CompareInstr cmp) {
-            return new CompareInstr(IrBuilder.nextOptVarName(), compareOpToStr(cmp.getCompareOp()),
+            return new CompareInstr(IrBuilder.nextOptVarName(), cmp.getCompareOp(),
                     mapVal(cmp.getValueL(), map), mapVal(cmp.getValueR(), map));
         } else if (old instanceof LoadInstr load) {
             return new LoadInstr(IrBuilder.nextOptVarName(), mapVal(load.getPointer(), map));

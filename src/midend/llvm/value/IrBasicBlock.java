@@ -8,12 +8,10 @@ import java.util.ArrayList;
 
 public class IrBasicBlock extends IrValue {
     private final ArrayList<Instr> instrList;
-    private final IrFunction irFunction;
 
-    public IrBasicBlock(String irName, IrFunction irFunction) {
+    public IrBasicBlock(String irName) {
         super(IrBasicBlockType.LABEL, irName);
         this.instrList = new ArrayList<>();
-        this.irFunction = irFunction;
     }
 
     /*
@@ -24,6 +22,11 @@ public class IrBasicBlock extends IrValue {
         instr.setInBasicBlock(this);
     }
 
+    public ArrayList<Instr> getInstrList() {
+        return instrList;
+    }
+
+    //以下专用于代码优化
     public void addInstrAtHead(Instr instr) {
         instrList.add(0, instr);
         instr.setInBasicBlock(this);
@@ -34,9 +37,6 @@ public class IrBasicBlock extends IrValue {
         instr.setInBasicBlock(this);
     }
 
-    /**
-     * 在基本块末尾终结指令（br/ret）之前插入一条指令；若块为空或无终结指令则追加到末尾。
-     */
     public void addInstrBeforeTerminator(Instr instr) {
         if (!instrList.isEmpty() && instrList.get(instrList.size() - 1).isTerminator()) {
             instrList.add(instrList.size() - 1, instr);
@@ -46,9 +46,6 @@ public class IrBasicBlock extends IrValue {
         instr.setInBasicBlock(this);
     }
 
-    /**
-     * 从基本块中移除指令并清理其操作数 Use 关系。
-     */
     public void removeInstr(Instr instr) {
         if (instrList.remove(instr)) {
             instr.clearOperands();
@@ -56,9 +53,6 @@ public class IrBasicBlock extends IrValue {
         }
     }
 
-    /**
-     * 仅从基本块列表摘除指令（保留操作数，用于指令移动如 LICM/GCM）。
-     */
     public void detachInstr(Instr instr) {
         if (instrList.remove(instr)) {
             instr.setInBasicBlock(null);
@@ -73,19 +67,8 @@ public class IrBasicBlock extends IrValue {
         return last.isTerminator() ? last : null;
     }
 
-    public ArrayList<Instr> getInstrList() {
-        return instrList;
-    }
-
     /*
-    Part2:函数信息提取
-     */
-    public IrFunction getIrFunction() {
-        return irFunction;
-    }
-
-    /*
-    Part3:输出LLVM
+    Part2:输出LLVM
      */
     @Override
     public String toString() {
@@ -101,7 +84,7 @@ public class IrBasicBlock extends IrValue {
     }
 
     /*
-    Part4:转化为Mips
+    Part3:转化为Mips
      */
     @Override
     public void toMips() {

@@ -1,6 +1,5 @@
 package optimize;
 
-import backend.mips.MipsModule;
 import midend.llvm.IrBuilder;
 import midend.llvm.IrModule;
 import midend.llvm.constant.IrConstantChar;
@@ -13,7 +12,6 @@ import midend.llvm.value.IrValue;
 import optimize.analysis.CfgAnalysis;
 import optimize.analysis.LoopAnalysis;
 import optimize.analysis.SideEffectAnalysis;
-import optimize.backend.OptMipsGenerator;
 import optimize.midend.*;
 
 import java.util.*;
@@ -26,9 +24,11 @@ public class Optimizer {
         Part1:初步清理与 Mem2Reg 构造 SSA
          */
         if (OptimizeConfig.ENABLE_SIMPLIFY_CFG) {
+            //先用SimplifyCfgPass删掉前端的死块
             for (IrFunction f : module.getFunctions()) SimplifyCfgPass.runOnFunction(f);
         }
         for (IrFunction f : module.getFunctions()) {
+            //构造SSA
             if (OptimizeConfig.ENABLE_MEM2REG) Mem2RegPass.runOnFunction(f);
             if (OptimizeConfig.ENABLE_SIMPLIFY_CFG) SimplifyCfgPass.runOnFunction(f);
         }
@@ -37,15 +37,17 @@ public class Optimizer {
         Part2:预内联 LICM 与函数内联
          */
         runScalarCleanupRound(module);
-        if (OptimizeConfig.ENABLE_LICM) {
-            //内联前先外提循环不变纯函数调用，避免内联后留在热循环中重复计算
+        if (OptimizeConfig.ENABLE_LICM || OptimizeConfig.ENABLE_LOOP_MEMORY_PROMOTION) {
+           //先跑一次内联
             SideEffectAnalysis preInlineSe = new SideEffectAnalysis(module);
             boolean hoisted = false;
             for (IrFunction f : module.getFunctions()) hoisted |= LoopInvariantOptPass.runOnFunction(f, preInlineSe);
             if (hoisted) runScalarCleanupRound(module);
         }
-        if (OptimizeConfig.ENABLE_FUNC_INLINE && FunctionInlinePass.run(module)) {
-            if (OptimizeConfig.ENABLE_DCE) DeadCodeElimPass.removeDeadFunctions(module);
+        if ((OptimizeConfig.ENABLE_FUNC_INLINE || OptimizeConfig.ENABLE_RECURSIVE_INLINE)
+                && FunctionInlinePass.run(module)) {
+            //再进行函数内联
+            if (OptimizeConfig.ENABLE_DEAD_FUNCTION_ELIM) DeadCodeElimPass.removeDeadFunctions(module);
             for (IrFunction f : module.getFunctions()) {
                 if (OptimizeConfig.ENABLE_MEM2REG) Mem2RegPass.runOnFunction(f);
                 if (OptimizeConfig.ENABLE_SIMPLIFY_CFG) SimplifyCfgPass.runOnFunction(f);
@@ -62,53 +64,65 @@ public class Optimizer {
          */
         if (OptimizeConfig.ENABLE_LOOP_ROTATE) {
             for (IrFunction f : module.getFunctions()) {
-                if (f.getBasicBlocks().size() <= 2048 && LoopRotatePass.runOnFunction(f)) SimplifyCfgPass.runOnFunction(f);
+                if (f.getBasicBlocks().size() <= 2048 && LoopRotatePass.runOnFunction(f)
+                        && OptimizeConfig.ENABLE_SIMPLIFY_CFG) SimplifyCfgPass.runOnFunction(f);
             }
             runScalarFixpoint(module, 3);
         }
 
         for (IrFunction f : module.getFunctions()) {
             if (f.getBasicBlocks().size() <= 2048) {
-                hoistGlobalArrayBasesInLoops(f);
-                canonicalizeLoopGeps(f);
+                if (OptimizeConfig.ENABLE_GLOBAL_BASE_HOIST) hoistGlobalArrayBasesInLoops(f);
+                if (OptimizeConfig.ENABLE_LOOP_GEP_CANONICALIZATION) canonicalizeLoopGeps(f);
             }
         }
 
+        Set<IrBasicBlock> guardedLoops = new HashSet<>();
         for (int round = 0; round < 4; round++) {
             boolean changed = false;
             SideEffectAnalysis se = new SideEffectAnalysis(module);
             for (IrFunction f : module.getFunctions()) {
                 if (f.getBasicBlocks().size() > 2048) continue;
-                if (OptimizeConfig.ENABLE_LICM) changed |= LoopInvariantOptPass.runOnFunction(f, se);
+                if (OptimizeConfig.ENABLE_LICM || OptimizeConfig.ENABLE_LOOP_MEMORY_PROMOTION) {
+                    changed |= LoopInvariantOptPass.runOnFunction(f, se);
+                }
                 if (OptimizeConfig.ENABLE_LOOP_ROTATE && LoopRotatePass.runOnFunction(f)) {
-                    SimplifyCfgPass.runOnFunction(f);
+                    if (OptimizeConfig.ENABLE_SIMPLIFY_CFG) SimplifyCfgPass.runOnFunction(f);
                     changed = true;
                 }
                 if (OptimizeConfig.ENABLE_LOOP_INDUCTION) {
-                    changed |= AffineLoopSystemPass.runOnFunction(f);
-                    changed |= LoopInductionOptPass.runOnFunction(f, se);
+                    changed |= LoopInductionOptPass.runOnFunction(f, se, guardedLoops);
                 }
             }
             if (!changed) break;
-            for (IrFunction f : module.getFunctions()) {
-                if (f.getBasicBlocks().size() <= 2048) canonicalizeLoopGeps(f);
+            if (OptimizeConfig.ENABLE_LOOP_GEP_CANONICALIZATION) {
+                for (IrFunction f : module.getFunctions()) {
+                    if (f.getBasicBlocks().size() <= 2048) canonicalizeLoopGeps(f);
+                }
             }
             runScalarFixpoint(module, 3);
         }
 
-        if (OptimizeConfig.ENABLE_DCE) DeadCodeElimPass.removeDeadFunctions(module);
+        if (OptimizeConfig.ENABLE_LOOP_CALL_CACHE) {
+            SideEffectAnalysis effects = new SideEffectAnalysis(module);
+            boolean cached = false;
+            for (IrFunction f : module.getFunctions()) cached |= LoopCallCachePass.runOnFunction(f, effects);
+            if (cached) runScalarFixpoint(module, 3);
+        }
+        if (OptimizeConfig.ENABLE_DEAD_FUNCTION_ELIM) DeadCodeElimPass.removeDeadFunctions(module);
 
         /*
         Part5:静态非负值分析（供后端将非负除/模 2^k 优化为单周期移位/掩码）
          */
         Map<IrFunction, Set<IrValue>> nonNegMap = new HashMap<>();
-        for (IrFunction f : module.getFunctions()) nonNegMap.put(f, analyzeNonNegativeValues(f));
+        if (OptimizeConfig.ENABLE_NON_NEGATIVE_ANALYSIS) {
+            for (IrFunction f : module.getFunctions()) nonNegMap.put(f, analyzeNonNegativeValues(f));
+        }
         return nonNegMap;
     }
 
-    public static MipsModule generateOptimizedMips(IrModule module, Map<IrFunction, Set<IrValue>> nonNegMap) {
+    public static void lowerOutOfSsa(IrModule module) {
         for (IrFunction f : module.getFunctions()) PhiElimPass.runOnFunction(f);
-        return OptMipsGenerator.generate(module, nonNegMap);
     }
 
     private static void runScalarFixpoint(IrModule module, int maxRounds) {
@@ -119,10 +133,17 @@ public class Optimizer {
 
     private static boolean runScalarCleanupRound(IrModule module) {
         boolean changed = false;
-        SideEffectAnalysis se = new SideEffectAnalysis(module);
+        SideEffectAnalysis se = OptimizeConfig.ENABLE_DCE || OptimizeConfig.ENABLE_PURE_CALL_CSE
+                ? new SideEffectAnalysis(module) : null;
         for (IrFunction f : module.getFunctions()) {
             if (OptimizeConfig.ENABLE_SIMPLIFY_CFG) changed |= SimplifyCfgPass.runOnFunction(f);
             if (OptimizeConfig.ENABLE_CONST_FOLD) changed |= ConstantFoldPass.runOnFunction(f);
+            if (OptimizeConfig.ENABLE_CSE || OptimizeConfig.ENABLE_PURE_CALL_CSE) {
+                changed |= CommonSubexpressionPass.runOnFunction(f, OptimizeConfig.ENABLE_PURE_CALL_CSE ? se : null);
+            }
+            if (OptimizeConfig.ENABLE_LOAD_FORWARDING || OptimizeConfig.ENABLE_DISJOINT_STORE_FORWARDING) {
+                changed |= LocalLoadForwardPass.runOnFunction(f);
+            }
             if (OptimizeConfig.ENABLE_DCE) changed |= DeadCodeElimPass.runOnFunction(f, se);
             if (OptimizeConfig.ENABLE_SIMPLIFY_CFG) changed |= SimplifyCfgPass.runOnFunction(f);
         }

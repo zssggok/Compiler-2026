@@ -12,6 +12,10 @@ public class Block extends Node {
         super(SyntaxType.BLOCK);
     }
 
+    /*
+    Part1:语法分析部分
+     */
+    @Override
     public void parse() {
         //{
         this.addNode(new TokenNode());
@@ -19,10 +23,20 @@ public class Block extends Node {
         while (!getPresentTokenType().equals(TokenType.RBRACE)) {
             this.addNode(new BlockItem());
         }
+        //}
         this.addNode(new TokenNode());
     }
 
+    /*
+    Part2:语义分析部分
+     */
+    @Override
+    public void visit() {
+        super.visit();
+    }
+
     public void checkMissingReturn() {
+        //函数会调用此方法，检查是否以return语句结尾
         boolean endsWithReturn = false;
 
         if (components.size() > 2) {

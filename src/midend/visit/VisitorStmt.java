@@ -15,11 +15,11 @@ import midend.llvm.instr.io.PrintStringInstr;
 import midend.llvm.type.IrBaseType;
 import midend.llvm.type.IrType;
 import midend.llvm.value.IrBasicBlock;
-import midend.llvm.value.IrLoop;
 import midend.llvm.value.IrValue;
 import frontend.ast.value.Number;
 
 import java.util.ArrayList;
+import java.util.List;
 
 public class VisitorStmt {
     public static void visitStmt(Stmt stmt) {
@@ -42,8 +42,6 @@ public class VisitorStmt {
     private static void visitReturnStmt(Stmt stmt) {
         //获取AST树中的ReturnExp结构
         Exp exp = stmt.getReturnExp();
-        //获取当前函数的返回类型
-        IrType returnType = IrBuilder.getCurrentFunction().getReturnType();
 
         //得到当前返回值的IrValue
         IrValue returnValue = null;
@@ -56,26 +54,25 @@ public class VisitorStmt {
         IrBuilder.addInstr(returnInstr);
     }
 
+    //处理block类型语句
     private static void visitBlockStmt(Stmt stmt) {
         VisitorBlock.visitBlock(stmt.getBlockStmtBlock());
     }
 
+    //处理exp类型语句
     private static void visitExpStmt(Stmt stmt) {
         Exp exp = stmt.getExpStmtExp();
 
-        if (exp == null) {
-            //空语句
-            return;
-        } else {
+        if (exp != null) {
+            //非空语句
             VisitorExp.visitExp(exp);
         }
     }
 
+    //处理赋值类型语句
     private static void visitAssignStmt(Stmt stmt) {
         //获取左侧地址
-        IrValue address = VisitorLVal.visitLValForAssign(
-                stmt.getAssignLVal()
-        );
+        IrValue address = VisitorLVal.visitLValForAssign(stmt.getAssignLVal());
 
         //计算右侧表达式
         IrValue value = VisitorExp.visitExp(stmt.getAssignExp());
@@ -85,6 +82,7 @@ public class VisitorStmt {
         IrBuilder.addInstr(store);
     }
 
+    //处理print类型语句
     private static void visitPrintStmt(Stmt stmt) {
         StringConst stringConst = stmt.getPrintStmtStringConst();
 
@@ -137,6 +135,7 @@ public class VisitorStmt {
         }
     }
 
+    //处理if类型语句
     private static void visitIfStmt(Stmt stmt) {
         Cond cond = stmt.getCondition();
         Stmt thenStmt = stmt.getBodyStmt();
@@ -165,6 +164,7 @@ public class VisitorStmt {
         IrBuilder.setCurrentBasicBlock(followBlock);
     }
 
+    //处理while类型语句
     private static void visitWhileStmt(Stmt stmt) {
         Cond cond = stmt.getCondition();
         Stmt bodyStmt = stmt.getBodyStmt();
@@ -177,7 +177,7 @@ public class VisitorStmt {
         jumpIfNotTerminated(condBlock);
 
         // 记录本层循环的 break、continue 目标
-        IrBuilder.enterLoop(new IrLoop(condBlock, bodyBlock, followBlock));
+        IrBuilder.enterLoop(followBlock, condBlock);
 
         //条件成立进入循环体，否则离开循环
         IrBuilder.setCurrentBasicBlock(condBlock);
@@ -195,25 +195,21 @@ public class VisitorStmt {
         IrBuilder.setCurrentBasicBlock(followBlock);
     }
 
+    //处理break类型语句
     private static void visitBreakStmt() {
         IrBuilder.addInstr(new JumpInstr(IrBuilder.getBreakTarget()));
     }
 
+    //处理continue类型语句
     private static void visitContinueStmt() {
         IrBuilder.addInstr(new JumpInstr(IrBuilder.getContinueTarget()));
-    }
-
-    private static void jumpIfNotTerminated(IrBasicBlock target) {
-        if (!VisitorBlock.isCurrentBlockTerminated()) {
-            IrBuilder.addInstr(new JumpInstr(target));
-        }
     }
 
     private static void visitSwitchStmt(Stmt stmt) {
         IrValue switchValue = VisitorExp.visitExp(stmt.getSwitchExp());
         switchValue = IrTypeConverter.convert(switchValue, IrBaseType.INT32);
 
-        ArrayList<CaseStmt> cases = stmt.getCaseStmts();
+        List<CaseStmt> cases = stmt.getCaseStmts();
 
         ArrayList<IrBasicBlock> bodyBlocks = new ArrayList<>();
         IrBasicBlock defaultBlock = null;
@@ -243,7 +239,7 @@ public class VisitorStmt {
             } else {
                 IrValue caseValue = new IrConstantInt(caseNumber.getValue());
 
-                CompareInstr compare = new CompareInstr(IrBuilder.getLocalVarName(), "==", switchValue, caseValue);
+                CompareInstr compare = new CompareInstr(IrBuilder.getLocalVarName(), CompareInstr.CompareOp.EQ, switchValue, caseValue);
                 IrBuilder.addInstr(compare);
 
                 IrBasicBlock nextCheckBlock = IrBuilder.createBasicBlock();
@@ -278,4 +274,9 @@ public class VisitorStmt {
         IrBuilder.setCurrentBasicBlock(followBlock);
     }
 
+    private static void jumpIfNotTerminated(IrBasicBlock target) {
+        if (!VisitorBlock.isCurrentBlockTerminated()) {
+            IrBuilder.addInstr(new JumpInstr(target));
+        }
+    }
 }

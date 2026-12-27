@@ -9,7 +9,9 @@ import java.util.ArrayList;
 import java.util.StringJoiner;
 
 public class IrFunction extends IrValue {
+    //形参
     private final ArrayList<IrParameter> parameterList;
+    //基本块
     private final ArrayList<IrBasicBlock> basicBlockList;
 
     public IrFunction(String irName, IrType returnType) {
@@ -37,6 +39,11 @@ public class IrFunction extends IrValue {
         basicBlockList.add(basicBlock);
     }
 
+    public ArrayList<IrBasicBlock> getBasicBlocks() {
+        return basicBlockList;
+    }
+
+    //以下专用于代码优化
     public void addBasicBlockBefore(IrBasicBlock target, IrBasicBlock newBlock) {
         int idx = basicBlockList.indexOf(target);
         if (idx >= 0) {
@@ -61,10 +68,6 @@ public class IrFunction extends IrValue {
                 basicBlock.removeInstr(instr);
             }
         }
-    }
-
-    public ArrayList<IrBasicBlock> getBasicBlocks() {
-        return basicBlockList;
     }
 
     /*
@@ -114,12 +117,7 @@ public class IrFunction extends IrValue {
     public void toMips() {
         new MipsLabel(getMipsLabel());
 
-        MipsBuilder.enterFunction();
-
-        //参数由调用方提前写好，这里只作声明，不赋值
-        for (IrParameter parameter : parameterList) {
-            MipsBuilder.allocateStackForValue(parameter);
-        }
+        MipsBuilder.enterFunction(this);
 
         for (IrBasicBlock basicBlock : basicBlockList) {
             basicBlock.toMips();

@@ -21,6 +21,9 @@ public class IrConstantString extends IrConstant {
         return stringValue.replace("\\n", "\n").length() + 1;
     }
 
+    /*
+    Part1:生成LLVM
+     */
     @Override
     public String toString() {
         IrArrayType arrayType = (IrArrayType) ((IrPointerType) irType).getTargetType();
@@ -30,13 +33,19 @@ public class IrConstantString extends IrConstant {
         return irName + " = constant " + arrayType + " c\"" + content + "\\00\"";
     }
 
+    /*
+    Part2:生成Mips
+     */
+    @Override
+    public void toMips() {
+        //IrConstantString本身就持有标签
+        mipsDeclare(getMipsLabel());
+    }
+
     @Override
     public void mipsDeclare(String label) {
         new MipsAsciiz(label, stringValue);
     }
 
-    @Override
-    public void toMips() {
-        mipsDeclare(getMipsLabel());
-    }
+
 }

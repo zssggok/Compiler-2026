@@ -13,6 +13,9 @@ public class MainFuncDef extends Node {
         super(SyntaxType.MAIN_FUNC_DEF);
     }
 
+    /*
+    Part1:语法分析部分
+     */
     @Override
     public void parse() {
         //int
@@ -31,6 +34,9 @@ public class MainFuncDef extends Node {
         this.addNode(new Block());
     }
 
+    /*
+    Part2:语义分析部分
+     */
     @Override
     public void visit() {
         DataType previousReturnType = SymbolManager.getCurrentReturnType();

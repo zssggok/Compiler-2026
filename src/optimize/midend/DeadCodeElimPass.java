@@ -12,15 +12,13 @@ import optimize.analysis.SideEffectAnalysis;
 
 import java.util.*;
 
-//激进死代码删除（Mark-and-Sweep ADCE）、只写局部数组清理与模块级死函数删除
 public class DeadCodeElimPass {
-
+    // 激进死代码删除：把毫无影响的指令、只写不读的局部数组、以及永远调用不到的死函数彻底删掉
     public static boolean runOnFunction(IrFunction function, SideEffectAnalysis sideEffect) {
+        //死指令消除
         boolean changed = removeWriteOnlyLocalAllocas(function);
 
-        /*
-        Part1:Mark 阶段——从副作用/控制流根指令沿 Use-Def 反向标记活跃指令
-         */
+       //反向标记活跃变量
         Set<Instr> live = new HashSet<>();
         ArrayDeque<Instr> worklist = new ArrayDeque<>();
         for (IrBasicBlock bb : function.getBasicBlocks()) {
@@ -41,9 +39,7 @@ public class DeadCodeElimPass {
             }
         }
 
-        /*
-        Part2:Sweep 阶段——单趟线性压缩删除未标记指令
-         */
+        //单趟线性删除
         for (IrBasicBlock bb : function.getBasicBlocks()) {
             ArrayList<Instr> list = bb.getInstrList();
             int writeIdx = 0;
@@ -64,10 +60,13 @@ public class DeadCodeElimPass {
 
     private static boolean isEssential(Instr instr, SideEffectAnalysis sideEffect) {
         if (instr.isTerminator() || instr instanceof StoreInstr || instr instanceof IoInstr) return true;
-        if (instr instanceof CallInstr call) return sideEffect == null || !sideEffect.isReadOnly(call.getTargetFunction());
+        if (instr instanceof CallInstr call) {
+            return sideEffect == null || !sideEffect.canDiscardCall(call.getTargetFunction());
+        }
         return false;
     }
 
+    //清理只写不读的局部数组
     private static boolean removeWriteOnlyLocalAllocas(IrFunction function) {
         boolean changed = false;
         for (IrBasicBlock bb : function.getBasicBlocks()) {
@@ -103,9 +102,7 @@ public class DeadCodeElimPass {
         return !stores.isEmpty();
     }
 
-    /*
-    Part3:模块级死函数删除（从 main 可达性 BFS，并清理死函数操作数以释放全局变量 useList）
-     */
+    //死函数删除
     public static boolean removeDeadFunctions(IrModule module) {
         IrFunction mainFunc = null;
         for (IrFunction func : module.getFunctions()) {

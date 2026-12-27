@@ -14,12 +14,12 @@ import optimize.analysis.LoopAnalysis;
 
 import java.util.*;
 
-//循环旋转（Loop Rotation）：将顶测 while 旋转为 if + 底测 do-while，每轮省去无条件回边跳转并暴露 rot_preheader
 public class LoopRotatePass {
-
+    //循环旋转：将while旋转为if+do-while
     private static final int MAX_HEADER_CLONE_INSTRS = 12;
 
     public static boolean runOnFunction(IrFunction function) {
+        //从内到外寻找可以旋转的循环
         boolean anyChanged = false;
         for (int iter = 0; iter < 32; iter++) {
             LoopAnalysis loopAnalysis = new LoopAnalysis(function);
@@ -37,6 +37,7 @@ public class LoopRotatePass {
     }
 
     private static boolean tryRotateLoop(LoopAnalysis.NaturalLoop loop, IrFunction function, CfgAnalysis cfg) {
+        //检测是否可以旋转
         IrBasicBlock header = loop.getHeader();
         if (loop.getLatches().size() != 1) return false;
         IrBasicBlock latch = loop.getLatches().get(0);
@@ -101,10 +102,8 @@ public class LoopRotatePass {
             }
         }
 
-        /*
-        Part2:执行旋转——复制条件到 guard 和 latch，并将 header Phi 迁移到 bodyEntry
-         */
-        IrBasicBlock rotPreheader = new IrBasicBlock(IrBuilder.nextOptBlockName("rot_pre"), function);
+        //执行旋转
+        IrBasicBlock rotPreheader = new IrBasicBlock(IrBuilder.nextOptBlockName("rot_pre"));
         function.addBasicBlockBefore(bodyEntry, rotPreheader);
         rotPreheader.addInstr(new JumpInstr(bodyEntry));
 

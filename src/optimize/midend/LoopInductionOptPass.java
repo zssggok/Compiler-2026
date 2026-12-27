@@ -11,6 +11,7 @@ import midend.llvm.value.IrFunction;
 import midend.llvm.value.IrGlobalValue;
 import midend.llvm.value.IrValue;
 import optimize.OptUtil;
+import optimize.OptimizeConfig;
 import optimize.analysis.CfgAnalysis;
 import optimize.analysis.LoopAnalysis;
 import optimize.analysis.SideEffectAnalysis;
@@ -49,21 +50,23 @@ public class LoopInductionOptPass {
         }
     }
 
-    public static boolean runOnFunction(IrFunction function, SideEffectAnalysis sideEffect) {
+    public static boolean runOnFunction(IrFunction function, SideEffectAnalysis sideEffect,
+                                        Set<IrBasicBlock> guardedLoops) {
         if (function.getBasicBlocks().isEmpty() || function.getBasicBlocks().size() > 2048) return false;
         boolean anyChanged = false;
 
         //1. 闭合公式化简 / 死循环删除（自内向外迭代，内层消除后外层可继续被消除）
-        for (int iter = 0; iter < 16; iter++) {
+        for (int iter = 0; OptimizeConfig.ENABLE_LOOP_CLOSED_FORM && iter < 16; iter++) {
             LoopAnalysis loopAnalysis = new LoopAnalysis(function);
             boolean simplified = false;
             for (LoopAnalysis.NaturalLoop loop : loopAnalysis.getLoopsInnerFirst()) {
-                if (!loop.getSubLoops().isEmpty()) continue;
-                if (tryCloseOrDeleteLoop(loop, function, loopAnalysis.getCfg(), sideEffect)) {
+                if (!loop.getSubLoops().isEmpty() || guardedLoops.contains(loop.getHeader())) continue;
+                if (tryCloseOrDeleteLoop(loop, function, loopAnalysis.getCfg(), sideEffect, guardedLoops)) {
                     simplified = true; anyChanged = true;
-                    SimplifyCfgPass.runOnFunction(function);
-                    ConstantFoldPass.runOnFunction(function);
-                    DeadCodeElimPass.runOnFunction(function, sideEffect);
+                    SimplifyCfgPass.pruneAfterRewrite(function);
+                    if (OptimizeConfig.ENABLE_SIMPLIFY_CFG) SimplifyCfgPass.runOnFunction(function);
+                    if (OptimizeConfig.ENABLE_CONST_FOLD) ConstantFoldPass.runOnFunction(function);
+                    if (OptimizeConfig.ENABLE_DCE) DeadCodeElimPass.runOnFunction(function, sideEffect);
                     break;
                 }
             }
@@ -73,8 +76,12 @@ public class LoopInductionOptPass {
         //2. 归纳变量乘法强度削弱 + 指针 GEP 强度削弱
         LoopAnalysis loopAnalysis = new LoopAnalysis(function);
         for (LoopAnalysis.NaturalLoop loop : loopAnalysis.getLoopsInnerFirst()) {
-            anyChanged |= strengthReduceMultiplications(loop, function, loopAnalysis.getCfg());
-            anyChanged |= strengthReducePointerGeps(loop, function, loopAnalysis.getCfg());
+            if (OptimizeConfig.ENABLE_LOOP_MUL_STRENGTH_REDUCTION) {
+                anyChanged |= strengthReduceMultiplications(loop, function, loopAnalysis.getCfg());
+            }
+            if (OptimizeConfig.ENABLE_LOOP_GEP_STRENGTH_REDUCTION) {
+                anyChanged |= strengthReducePointerGeps(loop, function, loopAnalysis.getCfg());
+            }
         }
         return anyChanged;
     }
@@ -160,15 +167,19 @@ public class LoopInductionOptPass {
     Part2:O(1) 闭合公式化简与死循环删除
      */
     private static boolean tryCloseOrDeleteLoop(LoopAnalysis.NaturalLoop loop, IrFunction function,
-                                                CfgAnalysis cfg, SideEffectAnalysis sideEffect) {
+                                                CfgAnalysis cfg, SideEffectAnalysis sideEffect,
+                                                Set<IrBasicBlock> guardedLoops) {
         CountingLoopInfo info = matchSingleBlockCountingLoop(loop, cfg);
         if (info == null) return false;
+        boolean subtractionTest = info.exitCmp.getValueL() != info.iv.stepInstr
+                && info.exitCmp.getValueR() != info.iv.stepInstr;
         IrBasicBlock body = info.body, preheader = info.preheader, exitBlock = info.exitBlock;
 
         //1. 确认循环体无副作用、无潜在除零
         for (Instr instr : body.getInstrList()) {
             if (instr instanceof StoreInstr || instr instanceof IoInstr || instr instanceof AllocateInstr) return false;
-            if (instr instanceof CallInstr call && (sideEffect == null || !sideEffect.isReadOnly(call.getTargetFunction()))) return false;
+            if (instr instanceof CallInstr call
+                    && (sideEffect == null || !sideEffect.canDiscardCall(call.getTargetFunction()))) return false;
             if (instr instanceof AluInstr alu && (alu.getAluOp() == AluInstr.AluType.SDIV || alu.getAluOp() == AluInstr.AluType.SREM)) {
                 Integer r = OptUtil.getConstInt(alu.getValueR());
                 if (r == null || r == 0) return false;
@@ -191,25 +202,29 @@ public class LoopInductionOptPass {
 
         Integer cInit = OptUtil.getConstInt(info.iv.init), cBound = OptUtil.getConstInt(info.bound);
         Integer constTC = null;
+        boolean guardedFastPath = false;
         if (cInit != null && cBound != null) {
             if (isNe) {
-                int dist = step == 1 ? (cBound - cInit) : (cInit - cBound);
-                if (dist < 1) return false;
-                constTC = dist;
+                long dist = step == 1 ? (long) cBound - cInit : (long) cInit - cBound;
+                if (dist < 1 || dist > Integer.MAX_VALUE) return false;
+                constTC = (int) dist;
             } else {
                 long absStep = Math.abs((long) step);
                 long diff = isInc ? ((long) cBound - (long) cInit) : ((long) cInit - (long) cBound);
                 long tc = inclusive ? (diff < 0 ? 1 : (diff / absStep) + 1) : (diff <= 0 ? 1 : ((diff - 1) / absStep) + 1);
                 long finalIv = (long) cInit + tc * (long) step;
                 if (tc < 1 || tc > Integer.MAX_VALUE || finalIv < Integer.MIN_VALUE || finalIv > Integer.MAX_VALUE) return false;
+                if (subtractionTest && (!fitsEitherSignedDifference((long) cInit + step, cBound)
+                        || !fitsEitherSignedDifference(finalIv, cBound))) return false;
                 constTC = (int) tc;
             }
         } else {
             if (!isGuardedEntry(preheader, body, cfg, info.iv.init, info.bound, info.continueOp)) return false;
-            if (Math.abs(step) > 64 || (isNe && step != 1 && step != -1)) return false;
+            if (Math.abs((long) step) > 64) return false;
+            guardedFastPath = subtractionTest || !hasSafeDynamicTripCount(info, inclusive, isNe);
         }
 
-        //3. 收集逃逸值：若无逃逸则直接删死循环，否则验证所有逃逸值均可闭合求值
+        //死循环删除
         List<Instr> escaped = new ArrayList<>();
         for (Instr instr : body.getInstrList()) {
             for (IrUse use : instr.getUseList()) {
@@ -219,7 +234,7 @@ public class LoopInductionOptPass {
                 }
             }
         }
-        if (escaped.isEmpty()) {
+        if (escaped.isEmpty() && !guardedFastPath) {
             bypassLoop(body, LoopAnalysis.ensurePreheader(loop, function, cfg), exitBlock, Collections.emptyMap());
             return true;
         }
@@ -231,32 +246,139 @@ public class LoopInductionOptPass {
             specs.put(esc, spec);
         }
 
-        //4. 在 dedicatedPre 发射 TC 与各逃逸值的闭合计算并跳过循环体
+        //数学公式消除循环（只能处理符合公式的部分）
         IrBasicBlock pre = LoopAnalysis.ensurePreheader(loop, function, cfg);
-        IrValue tcVal;
-        if (constTC != null) {
-            tcVal = new IrConstantInt(constTC);
-        } else {
-            IrValue diff = emitAlu(pre, AluInstr.AluType.SUB, isInc ? info.bound : info.iv.init, isInc ? info.iv.init : info.bound);
-            int absStep = Math.abs(step);
-            if (inclusive) {
-                IrValue base = absStep == 1 ? diff : emitAlu(pre, AluInstr.AluType.SDIV, diff, new IrConstantInt(absStep));
-                tcVal = emitAlu(pre, AluInstr.AluType.ADD, base, new IrConstantInt(1));
-            } else if (absStep == 1) {
-                tcVal = diff;
-            } else {
-                IrValue dm1 = emitAlu(pre, AluInstr.AluType.SUB, diff, new IrConstantInt(1));
-                IrValue q = emitAlu(pre, AluInstr.AluType.SDIV, dm1, new IrConstantInt(absStep));
-                tcVal = emitAlu(pre, AluInstr.AluType.ADD, q, new IrConstantInt(1));
-            }
+        if (guardedFastPath) {
+            guardAndBypass(function, info, pre, specs, inclusive);
+            guardedLoops.add(body);
+            return true;
         }
 
+        IrValue tcVal = constTC != null ? new IrConstantInt(constTC)
+                : emitTripCount(pre, emitDistance(pre, info), Math.abs(step), inclusive);
         Map<Instr, IrValue> replacements = new LinkedHashMap<>();
         for (Map.Entry<Instr, ClosedFormSpec> e : specs.entrySet()) {
             replacements.put(e.getKey(), emitClosedForm(e.getValue(), tcVal, info, pre));
         }
         bypassLoop(body, pre, exitBlock, replacements);
         return true;
+    }
+
+    private static boolean fitsEitherSignedDifference(long a, long b) {
+        return Math.abs(a - b) <= Integer.MAX_VALUE;
+    }
+
+    private static IrValue emitDistance(IrBasicBlock block, CountingLoopInfo info) {
+        boolean increasing = info.iv.step > 0;
+        return emitAlu(block, AluInstr.AluType.SUB,
+                increasing ? info.bound : info.iv.init, increasing ? info.iv.init : info.bound);
+    }
+
+    private static IrValue emitTripCount(IrBasicBlock block, IrValue distance, int stride, boolean inclusive) {
+        if (stride == 1) {
+            return inclusive ? emitAlu(block, AluInstr.AluType.ADD, distance, new IrConstantInt(1)) : distance;
+        }
+        IrValue dividend = inclusive ? distance : emitAlu(block, AluInstr.AluType.SUB, distance, new IrConstantInt(1));
+        IrValue quotient = emitAlu(block, AluInstr.AluType.SDIV, dividend, new IrConstantInt(stride));
+        return emitAlu(block, AluInstr.AluType.ADD, quotient, new IrConstantInt(1));
+    }
+
+    private static void guardAndBypass(IrFunction function, CountingLoopInfo info, IrBasicBlock pre,
+                                       Map<Instr, ClosedFormSpec> specs, boolean inclusive) {
+        IrBasicBlock body = info.body;
+        IrBasicBlock fast = new IrBasicBlock(IrBuilder.nextOptBlockName("loop_closed"));
+        IrBasicBlock join = new IrBasicBlock(IrBuilder.nextOptBlockName("loop_join"));
+        function.addBasicBlockBefore(body, fast);
+        function.addBasicBlockBefore(info.exitBlock, join);
+
+        int stride = Math.abs(info.iv.step);
+        boolean increasing = info.iv.step > 0;
+        IrValue start = increasing ? info.iv.init : info.bound;
+        IrValue end = increasing ? info.bound : info.iv.init;
+        IrValue distance = emitDistance(pre, info);
+        // Signed order plus a nonnegative wrapped difference proves the true distance fits i32.
+        CompareInstr.CompareOp order = inclusive ? CompareInstr.CompareOp.SLE : CompareInstr.CompareOp.SLT;
+        IrValue ordered = emitCheck(pre, order, start, end);
+        IrValue fits = emitCheck(pre, CompareInstr.CompareOp.SGE, distance, new IrConstantInt(0));
+        IrValue safe = emitAlu(pre, AluInstr.AluType.AND, ordered, fits);
+
+        int overshoot = inclusive ? stride : stride - 1;
+        if (overshoot != 0) {
+            var boundOp = increasing ? CompareInstr.CompareOp.SLE : CompareInstr.CompareOp.SGE;
+            int limit = increasing ? Integer.MAX_VALUE - overshoot : Integer.MIN_VALUE + overshoot;
+            IrValue boundFits = emitCheck(pre, boundOp, info.bound, new IrConstantInt(limit));
+            safe = emitAlu(pre, AluInstr.AluType.AND, safe, boundFits);
+        }
+        if (inclusive && stride == 1) {
+            IrValue countFits = emitCheck(pre, CompareInstr.CompareOp.NE, distance,
+                    new IrConstantInt(Integer.MAX_VALUE));
+            safe = emitAlu(pre, AluInstr.AluType.AND, safe, countFits);
+        }
+        CompareInstr useFast = new CompareInstr(IrBuilder.nextOptVarName(), CompareInstr.CompareOp.NE,
+                safe, new IrConstantInt(0));
+        pre.removeInstr(pre.getTerminator());
+        pre.addInstr(useFast);
+        pre.addInstr(new BranchInstr(useFast, fast, body));
+
+        IrValue tripCount = specs.isEmpty() ? null : emitTripCount(fast, distance, stride, inclusive);
+        for (Map.Entry<Instr, ClosedFormSpec> entry : specs.entrySet()) {
+            Instr original = entry.getKey();
+            IrValue closed = emitClosedForm(entry.getValue(), tripCount, info, fast);
+            PhiInstr merged = new PhiInstr(IrBuilder.nextOptVarName(), original.getIrType());
+            original.replaceUsesWithIf(merged, user -> user instanceof Instr use && use.getInBasicBlock() != body);
+            merged.addIncoming(original, body);
+            merged.addIncoming(closed, fast);
+            join.addInstr(merged);
+        }
+        for (Instr instr : info.exitBlock.getInstrList()) {
+            if (!(instr instanceof PhiInstr phi)) break;
+            phi.replaceIncomingBlock(body, join);
+        }
+        CfgAnalysis.redirectTerminator(body, info.exitBlock, join);
+        fast.addInstr(new JumpInstr(join));
+        join.addInstr(new JumpInstr(info.exitBlock));
+    }
+
+    private static IrValue emitCheck(IrBasicBlock block, CompareInstr.CompareOp op, IrValue left, IrValue right) {
+        CompareInstr compare = new CompareInstr(IrBuilder.nextOptVarName(), op, left, right);
+        ExtendInstr extended = new ExtendInstr(IrBuilder.nextOptVarName(), compare, IrBaseType.INT32);
+        block.addInstrBeforeTerminator(compare);
+        block.addInstrBeforeTerminator(extended);
+        return extended;
+    }
+
+    private record IntRange(long min, long max) {}
+
+    private static IntRange knownRange(IrValue value) {
+        Integer constant = OptUtil.getConstInt(value);
+        if (constant != null) return new IntRange(constant, constant);
+        if (value instanceof ExtendInstr ext) {
+            IrValue origin = ext.getOriginValue();
+            if (origin.getIrType() == IrBaseType.INT8) return new IntRange(0, 255);
+            if (origin.getIrType() == IrBaseType.INT1) return new IntRange(0, 1);
+        }
+        return new IntRange(Integer.MIN_VALUE, Integer.MAX_VALUE);
+    }
+
+    private static boolean hasSafeDynamicTripCount(CountingLoopInfo info, boolean inclusive, boolean isNe) {
+        int step = info.iv.step;
+        long stride = Math.abs((long) step);
+        if (stride > 64) return false;
+
+        IntRange init = knownRange(info.iv.init);
+        IntRange bound = knownRange(info.bound);
+        boolean increasing = step > 0;
+        // An inequality guard gives the direction. A != guard alone does not.
+        if (isNe && (increasing ? init.max() > bound.min() : init.min() < bound.max())) return false;
+
+        long maxDistance = increasing ? bound.max() - init.min() : init.max() - bound.min();
+        if (maxDistance > Integer.MAX_VALUE) return false;
+        if (inclusive && maxDistance / stride + 1 > Integer.MAX_VALUE) return false;
+
+        // The last increment may cross the bound by up to this much.
+        long overshoot = inclusive ? stride : stride - 1;
+        return increasing ? bound.max() + overshoot <= Integer.MAX_VALUE
+                : bound.min() - overshoot >= Integer.MIN_VALUE;
     }
 
     private enum RecurrenceKind { IV_FINAL, IV_BEFORE_LAST, XOR_INVARIANT, LINEAR_ACC }
@@ -474,14 +596,25 @@ public class LoopInductionOptPass {
         else return false;
         CompareInstr.CompareOp guardOp = trueEnters ? cmp.getCompareOp() : OptUtil.invertCompareOp(cmp.getCompareOp());
         if (OptUtil.sameValue(cmp.getValueL(), init) && OptUtil.sameValue(cmp.getValueR(), bound) && guardOp == continueOp) return true;
-        return OptUtil.sameValue(cmp.getValueR(), init) && OptUtil.sameValue(cmp.getValueL(), bound)
-                && OptUtil.flipCompareOp(guardOp) == continueOp;
+        if (OptUtil.sameValue(cmp.getValueR(), init) && OptUtil.sameValue(cmp.getValueL(), bound)
+                && OptUtil.flipCompareOp(guardOp) == continueOp) return true;
+
+        IrValue expr = cmp.getValueL();
+        if (Integer.valueOf(0).equals(OptUtil.getConstInt(expr))) {
+            expr = cmp.getValueR();
+            guardOp = OptUtil.flipCompareOp(guardOp);
+        } else if (!Integer.valueOf(0).equals(OptUtil.getConstInt(cmp.getValueR()))) {
+            return false;
+        }
+        if (!(expr instanceof AluInstr sub) || sub.getAluOp() != AluInstr.AluType.SUB) return false;
+        return (OptUtil.sameValue(sub.getValueL(), init) && OptUtil.sameValue(sub.getValueR(), bound) && guardOp == continueOp)
+                || (OptUtil.sameValue(sub.getValueR(), init) && OptUtil.sameValue(sub.getValueL(), bound)
+                && OptUtil.flipCompareOp(guardOp) == continueOp);
     }
 
-    /*
-    Part3:归纳变量乘法强度削弱与指针 GEP 强度削弱
-     */
-    private static boolean strengthReduceMultiplications(LoopAnalysis.NaturalLoop loop, IrFunction function, CfgAnalysis cfg) {
+    private static boolean strengthReduceMultiplications(LoopAnalysis.NaturalLoop loop, IrFunction function,
+            CfgAnalysis cfg) {
+        //循环内乘法转化为加法
         if (loop.getLatches().size() != 1) return false;
         IrBasicBlock latch = loop.getLatches().get(0);
         IrBasicBlock outsidePred = getUniqueOutsidePred(loop, cfg);
@@ -531,7 +664,9 @@ public class LoopInductionOptPass {
         return changed;
     }
 
-    private static boolean strengthReducePointerGeps(LoopAnalysis.NaturalLoop loop, IrFunction function, CfgAnalysis cfg) {
+    private static boolean strengthReducePointerGeps(LoopAnalysis.NaturalLoop loop, IrFunction function,
+            CfgAnalysis cfg) {
+        //数组转指针，下标转化为加法
         if (!loop.getSubLoops().isEmpty() || loop.getLatches().size() != 1) return false;
         IrBasicBlock latch = loop.getLatches().get(0);
         IrBasicBlock outsidePred = getUniqueOutsidePred(loop, cfg);

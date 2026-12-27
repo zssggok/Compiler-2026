@@ -6,6 +6,7 @@ import midend.llvm.value.IrValue;
 import java.util.ArrayList;
 
 public class IrUser extends IrValue {
+    //使用的Value的清单
     protected final ArrayList<IrValue> useValueList;
 
     public IrUser(IrType irType, String irName) {
@@ -13,6 +14,9 @@ public class IrUser extends IrValue {
         this.useValueList = new ArrayList<>();
     }
 
+    /*
+    Part1:使用记录管理
+     */
     public void addUseValue(IrValue value) {
         useValueList.add(value);
         if (value != null) {
@@ -24,8 +28,8 @@ public class IrUser extends IrValue {
         return useValueList;
     }
 
-    /**
-     * 将第 index 个操作数替换为 newValue，同时维护旧值与新值的 useList。
+    /*
+    Part2:用于优化
      */
     public void setOperand(int index, IrValue newValue) {
         IrValue oldValue = useValueList.get(index);
@@ -48,9 +52,6 @@ public class IrUser extends IrValue {
         }
     }
 
-    /**
-     * 将当前指令中所有等于 oldValue 的操作数替换为 newValue。
-     */
     public void replaceOperand(IrValue oldValue, IrValue newValue) {
         if (oldValue == newValue) {
             return;
@@ -62,9 +63,6 @@ public class IrUser extends IrValue {
         }
     }
 
-    /**
-     * 移除所有操作数引用（在删除指令前调用，避免留下悬挂的 Use 边）。
-     */
     public void clearOperands() {
         for (IrValue value : useValueList) {
             if (value != null) {

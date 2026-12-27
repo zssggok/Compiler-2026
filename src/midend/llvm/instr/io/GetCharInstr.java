@@ -12,6 +12,9 @@ public class GetCharInstr extends IoInstr {
         super(IrBaseType.INT8, irName);
     }
 
+    /*
+    Part1:生成LLVM
+     */
     public static String getDeclare() {
         return "declare i8 @get_char()";
     }
@@ -22,6 +25,9 @@ public class GetCharInstr extends IoInstr {
         return irName + " = call i8 @get_char()";
     }
 
+    /*
+    Part2:生成Mips
+     */
     @Override
     public void toMips() {
         new MarsLi(Register.V0, 12);

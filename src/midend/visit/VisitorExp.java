@@ -13,6 +13,8 @@ import midend.llvm.IrBuilder;
 import midend.llvm.constant.IrConstantChar;
 import midend.llvm.constant.IrConstantInt;
 import midend.llvm.instr.*;
+import midend.llvm.instr.AluInstr.AluType;
+import midend.llvm.instr.CompareInstr.CompareOp;
 import midend.llvm.instr.io.*;
 import midend.llvm.type.IrBaseType;
 import midend.llvm.type.IrType;
@@ -26,72 +28,72 @@ import midend.symbol.SymbolManager;
 import java.util.ArrayList;
 
 public class VisitorExp {
+
     public static IrValue visitExp(Exp exp) {
         AddExp addExp = (AddExp) exp.getComponents().get(0);
         return visitAddExp(addExp);
     }
 
+    /*
+    Part1:算术表达式类
+     */
     public static IrValue visitAddExp(AddExp addExp) {
         ArrayList<Node> children = addExp.getComponents();
 
-        //AddExp → MulExp
         if (children.size() == 1) {
+            //AddExp → MulExp
             return visitMulExp((MulExp) children.get(0));
-        }
-
-        //AddExp → AddExp ('+' | '-') MulExp
-        AddExp leftExp = (AddExp) children.get(0);
-        TokenNode operator = (TokenNode) children.get(1);
-        MulExp rightExp = (MulExp) children.get(2);
-
-        //左右操作数
-        IrValue left = visitAddExp(leftExp);
-        IrValue right = visitMulExp(rightExp);
-
-        String op = null;
-        if (operator.getToken().getType() == TokenType.PLUS) {
-            op = "+";
-        } else if (operator.getToken().getType() == TokenType.MINU) {
-            op = "-";
         } else {
-            throw new IllegalStateException("非法的加减运算符");
-        }
+            //AddExp → AddExp ('+' | '-') MulExp
+            AddExp leftExp = (AddExp) children.get(0);
+            TokenNode operator = (TokenNode) children.get(1);
+            MulExp rightExp = (MulExp) children.get(2);
 
-        //生成当前运算
-        return generateAlu(op, left, right);
+            //左右操作数
+            IrValue left = visitAddExp(leftExp);
+            IrValue right = visitMulExp(rightExp);
+
+            AluType op = switch (operator.getToken().getType()) {
+                case PLUS -> AluType.ADD;
+                case MINU -> AluType.SUB;
+                default -> throw new IllegalStateException("Unexpected arithmetic operator: " + operator.getToken());
+            };
+
+            return generateAlu(op, left, right);
+        }
     }
 
     public static IrValue visitMulExp(MulExp mulExp) {
         ArrayList<Node> children = mulExp.getComponents();
 
-        //MulExp → UnaryExp
         if (children.size() == 1) {
+            //MulExp → UnaryExp
             return visitUnaryExp((UnaryExp) children.get(0));
-        }
-
-        //MulExp → MulExp ('*' | '/' | '%') UnaryExp
-        MulExp leftExp = (MulExp) children.get(0);
-        TokenNode operator = (TokenNode) children.get(1);
-        UnaryExp rightExp = (UnaryExp) children.get(2);
-
-        IrValue left = visitMulExp(leftExp);
-        IrValue right = visitUnaryExp(rightExp);
-
-        String op = null;
-        if (operator.getToken().getType() == TokenType.MULT) {
-            op = "*";
-        } else if (operator.getToken().getType() == TokenType.DIV) {
-            op = "/";
-        } else if (operator.getToken().getType() == TokenType.MOD) {
-            op = "%";
         } else {
-            throw new IllegalStateException("非法的乘除运算符");
-        }
+            //MulExp → MulExp ('*' | '/' | '%') UnaryExp
+            MulExp leftExp = (MulExp) children.get(0);
+            TokenNode operator = (TokenNode) children.get(1);
+            UnaryExp rightExp = (UnaryExp) children.get(2);
 
-        return generateAlu(op, left, right);
+            IrValue left = visitMulExp(leftExp);
+            IrValue right = visitUnaryExp(rightExp);
+
+            AluType op = switch (operator.getToken().getType()) {
+                case MULT -> AluType.MUL;
+                case DIV -> AluType.SDIV;
+                case MOD -> AluType.SREM;
+                default -> throw new IllegalStateException("Unexpected arithmetic operator: " + operator.getToken());
+            };
+            return generateAlu(op, left, right);
+        }
     }
 
     public static IrValue visitUnaryExp(UnaryExp unaryExp) {
+        if (unaryExp.isMinIntLiteral()) {
+            //处理极端情况
+            return new IrConstantInt(Integer.MIN_VALUE);
+        }
+
         ArrayList<Node> children = unaryExp.getComponents();
         Node first = children.get(0);
 
@@ -105,25 +107,31 @@ public class VisitorExp {
             IrValue operand = visitUnaryExp(operandExp);
 
             if (operator.getToken().getType() == TokenType.PLUS) {
+                // +
                 return operand;
 
             } else if (operator.getToken().getType() == TokenType.MINU) {
-                IrValue zero = null;
+                // -
+                IrValue zero;
                 if (operand.getIrType() == IrBaseType.INT8) {
                     zero = new IrConstantChar(0);
                 }
                 else {
                     zero = new IrConstantInt(0);
                 }
-                return generateAlu("-", zero, operand);
+                return generateAlu(AluType.SUB, zero, operand);
 
             } else if (operator.getToken().getType() == TokenType.NOT) {
-                IrValue compare = generateCompare("==", operand, new IrConstantInt(0));
+                // !
+                //非0为1
+                IrValue compare = generateCompare(CompareOp.EQ, operand, new IrConstantInt(0));
+                //把结果转回int32
                 return IrTypeConverter.convert(compare, IrBaseType.INT32);
 
             } else {
                 throw new IllegalStateException("非法的一元运算符");
             }
+
         } else if (children.size() >= 2 && children.get(1) instanceof BType) {
             // UnaryExp → '(' BType ')' UnaryExp
             BType bType = (BType) children.get(1);
@@ -131,16 +139,8 @@ public class VisitorExp {
             UnaryExp operandExp = (UnaryExp) children.get(children.size() - 1);
             IrValue operand = visitUnaryExp(operandExp);
 
-            IrType targetType = null;
-            if (bType.getTokenString().equals("int")) {
-                targetType = IrBaseType.INT32;
-            } else if (bType.getTokenString().equals("char")) {
-                targetType = IrBaseType.INT8;
-            } else {
-                throw new IllegalStateException("非法的显式转换目标类型");
-            }
+            return IrTypeConverter.convert(operand, IrTypeConverter.toIrScalar(bType.getDataType()));
 
-            return IrTypeConverter.convert(operand, targetType);
         }
         else if (first instanceof Ident) {
             // UnaryExp → Ident '(' [FuncRParams] ')'
@@ -222,49 +222,28 @@ public class VisitorExp {
         }
     }
 
-    public static IrValue visitRelExp(RelExp relExp) {
-        ArrayList<Node> children = relExp.getComponents();
-
-        if (children.size() == 1) {
-            // RelExp → AddExp
-            return visitAddExp((AddExp) children.get(0));
-        } else {
-            // RelExp → RelExp ('<' | '>' | '<=' | '>=') AddExp
-            IrValue left = visitRelExp((RelExp) children.get(0));
-            TokenNode operator = (TokenNode) children.get(1);
-            IrValue right = visitAddExp((AddExp) children.get(2));
-
-            String op = switch (operator.getToken().getType()) {
-                case LSS -> "<";
-                case GRE -> ">";
-                case LEQ -> "<=";
-                case GEQ -> ">=";
-                default -> throw new IllegalStateException("非法的关系运算符");
-            };
-
-            return generateCompare(op, left, right);
-        }
+    /*
+    Part2:逻辑表达式类
+     */
+    public static void visitCond(Cond cond, IrBasicBlock trueBlock, IrBasicBlock falseBlock) {
+        visitLOrExp((LOrExp) cond.getComponents().get(0), trueBlock, falseBlock);
     }
 
-    public static IrValue visitEqExp(EqExp eqExp) {
-        ArrayList<Node> children = eqExp.getComponents();
-
-        // EqExp → RelExp
+    public static void visitLOrExp(LOrExp lOrExp, IrBasicBlock trueBlock, IrBasicBlock falseBlock) {
+        ArrayList<Node> children = lOrExp.getComponents();
         if (children.size() == 1) {
-            return visitRelExp((RelExp) children.get(0));
+            // LOrExp → LAndExp
+            visitLAndExp((LAndExp) children.get(0), trueBlock, falseBlock);
         } else {
-            // EqExp → EqExp ('==' | '!=') RelExp
-            IrValue left = visitEqExp((EqExp) children.get(0));
-            TokenNode operator = (TokenNode) children.get(1);
-            IrValue right = visitRelExp((RelExp) children.get(2));
+            // LOrExp → LOrExp '||' LAndExp
+            IrBasicBlock rightBlock = IrBuilder.createBasicBlock();
 
-            String op = switch (operator.getToken().getType()) {
-                case EQL -> "==";
-                case NEQ -> "!=";
-                default -> throw new IllegalStateException("非法的相等性运算符");
-            };
+            //左边为假才计算右边
+            visitLOrExp((LOrExp) children.get(0), trueBlock, rightBlock);
 
-            return generateCompare(op, left, right);
+            //右边
+            IrBuilder.setCurrentBasicBlock(rightBlock);
+            visitLAndExp((LAndExp) children.get(2), trueBlock, falseBlock);
         }
     }
 
@@ -290,29 +269,56 @@ public class VisitorExp {
         }
     }
 
-    public static void visitLOrExp(LOrExp lOrExp, IrBasicBlock trueBlock, IrBasicBlock falseBlock) {
-        ArrayList<Node> children = lOrExp.getComponents();
+    public static IrValue visitEqExp(EqExp eqExp) {
+        ArrayList<Node> children = eqExp.getComponents();
+
+        // EqExp → RelExp
         if (children.size() == 1) {
-            // LOrExp → LAndExp
-            visitLAndExp((LAndExp) children.get(0), trueBlock, falseBlock);
+            return visitRelExp((RelExp) children.get(0));
         } else {
-            // LOrExp → LOrExp '||' LAndExp
-            IrBasicBlock rightBlock = IrBuilder.createBasicBlock();
+            // EqExp → EqExp ('==' | '!=') RelExp
+            IrValue left = visitEqExp((EqExp) children.get(0));
+            TokenNode operator = (TokenNode) children.get(1);
+            IrValue right = visitRelExp((RelExp) children.get(2));
 
-            // 左边为假才计算右边
-            visitLOrExp((LOrExp) children.get(0), trueBlock, rightBlock);
+            CompareOp op = switch (operator.getToken().getType()) {
+                case EQL -> CompareOp.EQ;
+                case NEQ -> CompareOp.NE;
+                default -> throw new IllegalStateException("非法的相等性运算符");
+            };
 
-            //右边
-            IrBuilder.setCurrentBasicBlock(rightBlock);
-            visitLAndExp((LAndExp) children.get(2), trueBlock, falseBlock);
+            return generateCompare(op, left, right);
         }
     }
 
-    public static void visitCond(Cond cond, IrBasicBlock trueBlock, IrBasicBlock falseBlock) {
-        visitLOrExp((LOrExp) cond.getComponents().get(0), trueBlock, falseBlock);
+    public static IrValue visitRelExp(RelExp relExp) {
+        ArrayList<Node> children = relExp.getComponents();
+
+        if (children.size() == 1) {
+            // RelExp → AddExp
+            return visitAddExp((AddExp) children.get(0));
+        } else {
+            // RelExp → RelExp ('<' | '>' | '<=' | '>=') AddExp
+            IrValue left = visitRelExp((RelExp) children.get(0));
+            TokenNode operator = (TokenNode) children.get(1);
+            IrValue right = visitAddExp((AddExp) children.get(2));
+
+            CompareOp op = switch (operator.getToken().getType()) {
+                case LSS -> CompareOp.SLT;
+                case GRE -> CompareOp.SGT;
+                case LEQ -> CompareOp.SLE;
+                case GEQ -> CompareOp.SGE;
+                default -> throw new IllegalStateException("非法的关系运算符");
+            };
+
+            return generateCompare(op, left, right);
+        }
     }
 
-    private static IrValue generateAlu(String operator, IrValue left, IrValue right) {
+    /*
+    Part3:指令生成方法
+     */
+    private static IrValue generateAlu(AluType operator, IrValue left, IrValue right) {
         IrType resultType = left.getIrType();
 
         //全部转化为i32来计算
@@ -327,7 +333,7 @@ public class VisitorExp {
     }
 
     // 生成比较，结果保持为 i1
-    private static IrValue generateCompare(String operator, IrValue left, IrValue right) {
+    private static IrValue generateCompare(CompareOp operator, IrValue left, IrValue right) {
         left = IrTypeConverter.convert(left, IrBaseType.INT32);
         right = IrTypeConverter.convert(right, IrBaseType.INT32);
 
@@ -343,6 +349,6 @@ public class VisitorExp {
             return value;
         }
 
-        return generateCompare("!=", value, new IrConstantInt(0));
+        return generateCompare(CompareOp.NE, value, new IrConstantInt(0));
     }
 }

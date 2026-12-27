@@ -11,24 +11,23 @@ import java.util.Locale;
 public class AluInstr extends Instr {
 
     public enum AluType {
+        //算术:+ - * / %
         ADD,
         SUB,
         MUL,
         SDIV,
         SREM,
+        //位运算:&& || ^
         AND,
         OR,
         XOR,
+        //移位:<< >>>(逻辑，补符号) >>(算术，补0)
         SHL,
         LSHR,
         ASHR
     }
 
     private final AluType aluOp;
-
-    public AluInstr(String irName, String op, IrValue valueL, IrValue valueR) {
-        this(irName, selectOp(op), valueL, valueR);
-    }
 
     public AluInstr(String irName, AluType aluOp, IrValue valueL, IrValue valueR) {
         super(IrBaseType.INT32, irName);
@@ -37,38 +36,9 @@ public class AluInstr extends Instr {
         this.addUseValue(valueR);
     }
 
-    private static AluType selectOp(String op) {
-        if (op.equals("+")) {
-            return AluType.ADD;
-        } else if (op.equals("-")) {
-            return AluType.SUB;
-        } else if (op.equals("*")) {
-            return AluType.MUL;
-        } else if (op.equals("/")) {
-            return AluType.SDIV;
-        } else if (op.equals("%")) {
-            return AluType.SREM;
-        } else if (op.equals("||")) {
-            return  AluType.OR;
-        } else if(op.equals("&&")) {
-            return AluType.AND;
-        } else {
-            throw new IllegalArgumentException("非法的操作符: " + op);
-        }
-    }
-
-    public AluType getAluOp() {
-        return aluOp;
-    }
-
-    public IrValue getValueL() {
-        return useValueList.get(0);
-    }
-
-    public IrValue getValueR() {
-        return useValueList.get(1);
-    }
-
+    /*
+    Part1:生成LLVM
+     */
     @Override
     public String toString() {
         String opcode = aluOp.name().toLowerCase(Locale.ROOT);
@@ -76,6 +46,9 @@ public class AluInstr extends Instr {
         return irName + " = " + opcode + " " + irType + " " + getValueL().getIrName() + ", " + getValueR().getIrName();
     }
 
+    /*
+    Part2:生成Mips
+     */
     @Override
     public void toMips() {
         //加载左右操作数
@@ -109,10 +82,29 @@ public class AluInstr extends Instr {
 
             case XOR -> new MipsAlu(MipsAlu.AluType.XOR, Register.T2, Register.T0, Register.T1);
 
-            case SHL, LSHR, ASHR -> throw new UnsupportedOperationException("位移指令由优化后端生成");
+            case SHL -> new MipsAlu(MipsAlu.AluType.SLLV, Register.T2, Register.T0, Register.T1);
+
+            case LSHR -> new MipsAlu(MipsAlu.AluType.SRLV, Register.T2, Register.T0, Register.T1);
+
+            case ASHR -> new MipsAlu(MipsAlu.AluType.SRAV, Register.T2, Register.T0, Register.T1);
         }
 
         //保存当前指令产生的结果
         saveRegisterResult(this, Register.T2);
+    }
+
+    /*
+    Part3:基础读取接口
+     */
+    public AluType getAluOp() {
+        return aluOp;
+    }
+
+    public IrValue getValueL() {
+        return useValueList.get(0);
+    }
+
+    public IrValue getValueR() {
+        return useValueList.get(1);
     }
 }

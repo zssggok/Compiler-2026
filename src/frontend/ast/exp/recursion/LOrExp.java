@@ -13,22 +13,29 @@ public class LOrExp extends Node {
         super(SyntaxType.LOR_EXP);
     }
 
+    /*
+    Part1:语法分析部分
+     */
     @Override
     public void parse() {
         this.addNode(new LAndExp());
 
         while (getPresentTokenType() == TokenType.OR) {
+            //LorExp
             LOrExp left = new LOrExp();
-
             left.components.addAll(this.components);
-
             this.components.clear();
             this.components.add(left);
+            //||
             this.addNode(new TokenNode());
+            //LAndExp
             this.addNode(new LAndExp());
         }
     }
 
+    /*
+    Part2:语义分析部分
+     */
     @Override
     public void visit() {
         //遍历子节点
@@ -39,26 +46,26 @@ public class LOrExp extends Node {
             LAndExp operand = (LAndExp) components.get(0);
             dataType = operand.getDataType();
             return;
+        } else {
+            LOrExp left = (LOrExp) components.get(0);
+            TokenNode operator = (TokenNode) components.get(1);
+            LAndExp right = (LAndExp) components.get(2);
+
+            DataType leftType = left.getDataType();
+            DataType rightType = right.getDataType();
+
+            if (leftType == DataType.ERROR || rightType == DataType.ERROR) {
+                return;
+            }
+
+            if (leftType != rightType) {
+                //e类错误:左右类型不匹配
+                addSemanticError(operator.getLine(), 'e');
+                return;
+            }
+
+            dataType = DataType.INT;
         }
-
-        LOrExp left = (LOrExp) components.get(0);
-        TokenNode operator = (TokenNode) components.get(1);
-        LAndExp right = (LAndExp) components.get(2);
-
-        DataType leftType = left.getDataType();
-        DataType rightType = right.getDataType();
-
-        if (leftType == DataType.ERROR || rightType == DataType.ERROR) {
-            return;
-        }
-
-        if (leftType != rightType) {
-            //e类错误：左右类型不匹配
-            addSemanticError(operator.getLine(), 'e');
-            return;
-        }
-
-        dataType = DataType.INT;
     }
 
     public DataType getDataType() {

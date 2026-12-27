@@ -11,13 +11,13 @@ public class CharConst extends Node {
         super(SyntaxType.CHAR_CONST);
     }
 
+    /*
+    Part1:语法分析部分
+     */
+    @Override
     public void parse() {
-        token = getPresentToken();
+        token = peek(0);
         readToken();
-    }
-
-    public String toString() {
-        return token.getType() + " " + token.getOrigin();
     }
 
     public Token getToken() {
@@ -31,4 +31,10 @@ public class CharConst extends Node {
     public int getLine() {
         return token.getLine();
     }
+
+    @Override
+    public String toString() {
+        return token.getType() + " " + token.getOrigin();
+    }
+
 }

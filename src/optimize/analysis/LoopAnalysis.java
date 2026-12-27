@@ -163,13 +163,13 @@ public class LoopAnalysis {
             if (!loop.contains(pred)) outsidePreds.add(pred);
         }
         if (outsidePreds.isEmpty()) {
-            IrBasicBlock preheader = new IrBasicBlock(IrBuilder.nextOptBlockName("preheader"), function);
+            IrBasicBlock preheader = new IrBasicBlock(IrBuilder.nextOptBlockName("preheader"));
             preheader.addInstr(new JumpInstr(header));
             function.getBasicBlocks().add(0, preheader);
             return preheader;
         }
 
-        IrBasicBlock preheader = new IrBasicBlock(IrBuilder.nextOptBlockName("preheader"), function);
+        IrBasicBlock preheader = new IrBasicBlock(IrBuilder.nextOptBlockName("preheader"));
         function.addBasicBlockBefore(header, preheader);
         for (IrBasicBlock pred : outsidePreds) CfgAnalysis.redirectTerminator(pred, header, preheader);
 

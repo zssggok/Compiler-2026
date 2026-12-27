@@ -11,10 +11,9 @@ public class ExtendInstr extends Instr {
         this.addUseValue(originValue);
     }
 
-    public IrValue getOriginValue() {
-        return useValueList.get(0);
-    }
-
+    /*
+    Part1:生成LLVM
+     */
     @Override
     public String toString() {
         IrValue originValue = getOriginValue();
@@ -22,6 +21,9 @@ public class ExtendInstr extends Instr {
         return irName + " = zext "  + originValue.getIrType() + " " + originValue.getIrName() + " to " + irType;
     }
 
+    /*
+    Part2:生成Mips
+     */
     @Override
     public void toMips() {
         //原值已经以高位为零的形式保存
@@ -29,5 +31,12 @@ public class ExtendInstr extends Instr {
 
         //保存结果
         saveRegisterResult(this, Register.T0);
+    }
+
+    /*
+    Part3:基础读取接口
+     */
+    public IrValue getOriginValue() {
+        return useValueList.get(0);
     }
 }

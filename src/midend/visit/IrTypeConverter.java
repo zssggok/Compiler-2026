@@ -6,8 +6,17 @@ import midend.llvm.instr.TruncInstr;
 import midend.llvm.type.IrBaseType;
 import midend.llvm.type.IrType;
 import midend.llvm.value.IrValue;
+import midend.symbol.DataType;
 
 public class IrTypeConverter {
+    public static IrBaseType toIrScalar(DataType type) {
+        return switch (type) {
+            case INT -> IrBaseType.INT32;
+            case CHAR -> IrBaseType.INT8;
+            case VOID -> IrBaseType.VOID;
+            default -> throw new IllegalArgumentException("Expected a scalar type: " + type);
+        };
+    }
 
     public static IrValue convert(IrValue value, IrType targetType) {
         IrType sourceType = value.getIrType();

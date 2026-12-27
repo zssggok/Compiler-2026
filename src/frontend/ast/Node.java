@@ -8,12 +8,19 @@ import frontend.lexer.TokenType;
 import java.util.ArrayList;
 
 public abstract class Node {
+    private static TokenStream tokenStream;
+    private static ErrorHandler errorHandler;
+
+    public static void setTokenStream(TokenStream tokenStream) {
+        Node.tokenStream = tokenStream;
+    }
+    public static void setErrorHandler(ErrorHandler errorHandler) {
+        Node.errorHandler = errorHandler;
+    }
+
     protected final SyntaxType syntaxType;
     protected final ArrayList<Node> components;
     protected boolean isPrint;
-
-    private static TokenStream tokenStream;
-    private static ErrorHandler errorHandler;
 
     //初始化
     public Node(SyntaxType syntaxType) {
@@ -22,23 +29,10 @@ public abstract class Node {
         this.isPrint = true;
     }
 
-    public static void setTokenStream(TokenStream tokenStream) {
-        Node.tokenStream = tokenStream;
-    }
-
-    public static void setErrorHandler(ErrorHandler errorHandler) {
-        Node.errorHandler = errorHandler;
-    }
-
-    //语法分析
+    /*
+    Part1:语法分析
+     */
     public abstract void parse();
-
-    //语义分析
-    public void visit() {
-        for (Node component : components) {
-            component.visit();
-        }
-    }
 
     //添加子节点
     protected void addNode(Node childNode) {
@@ -46,40 +40,24 @@ public abstract class Node {
         this.components.add(childNode);
     }
 
-    //Token的读取方法
+    //用于Token读取
     protected Token peek(int step) {
         return tokenStream.peek(step);
     }
 
-    protected Token getPresentToken() {
-        return this.peek(0);
-    }
-
     protected TokenType getPresentTokenType() {
-        return getPresentToken().getType();
+        return peek(0).getType();
     }
 
     public int getLine() {
         return components.get(0).getLine();
     }
 
-    protected int getPresentLine() {
-        return getPresentToken().getLine();
-    }
-
     protected void readToken() {
         tokenStream.read();
     }
 
-    protected void setBackPoint() {
-        tokenStream.setBackPoint();
-    }
-
-    protected void goBackPoint() {
-        tokenStream.goBackPoint();
-    }
-
-    //Error处理方法
+    //用于错误记录
     protected void addMissSemicnError() {
         //i：缺少;
         errorHandler.addError(getBeforeLine(), 'i');
@@ -95,9 +73,13 @@ public abstract class Node {
         errorHandler.addError(getBeforeLine(), 'k');
     }
 
-    protected void addSemanticError(int line, char kind) {
-        //语义错误
-        errorHandler.addError(line, kind);
+    //用于回溯法
+    protected void setBackPoint() {
+        tokenStream.setBackPoint();
+    }
+
+    protected void goBackPoint() {
+        tokenStream.goBackPoint();
     }
 
     protected void stopRecordError() {
@@ -116,9 +98,24 @@ public abstract class Node {
         return !errorHandler.isEmpty();
     }
 
-    //给Visitor生成器提供的读取方法
+    /*
+    Part2:语义分析
+     */
+    public void visit() {
+        for (Node component : components) {
+            component.visit();
+        }
+    }
+
+    //读取所有子节点
     public ArrayList<Node> getComponents() {
         return new ArrayList<>(components);
+    }
+
+    //错误记录
+    protected void addSemanticError(int line, char kind) {
+        //语义错误
+        errorHandler.addError(line, kind);
     }
 
     //输出管理
@@ -139,5 +136,4 @@ public abstract class Node {
         }
         return stringBuilder.toString();
     }
-
 }

@@ -3,6 +3,7 @@ package frontend.ast.decl;
 import frontend.ast.Node;
 import frontend.ast.SyntaxType;
 import frontend.ast.token.BType;
+import midend.symbol.DataType;
 import frontend.ast.token.TokenNode;
 import frontend.lexer.TokenType;
 
@@ -13,10 +14,13 @@ public class VarDecl extends Node {
         super(SyntaxType.VAR_DECL);
     }
 
+    /*
+    Part1:语法分析部分
+     */
     @Override
     public void parse() {
-        //static
         if (getPresentTokenType().equals(TokenType.STATICTK)) {
+            //static
             this.addNode(new TokenNode());
             this.isStatic = true;
         }
@@ -32,7 +36,7 @@ public class VarDecl extends Node {
             this.addNode(new VarDef());
         }
 
-        // ;
+        //;
         if (getPresentTokenType().equals(TokenType.SEMICN)) {
             this.addNode(new TokenNode());
         } else {
@@ -40,6 +44,9 @@ public class VarDecl extends Node {
         }
     }
 
+    /*
+    Part2:语义分析部分
+     */
     @Override
     public void visit() {
         BType btype = null;
@@ -48,11 +55,11 @@ public class VarDecl extends Node {
         } else {
             btype = (BType)this.components.get(0);
         }
-        String baseType = null;
-        baseType = btype.getTokenString();
+        DataType baseType = btype.getDataType();
 
         for (Node node : this.components) {
             if (node instanceof VarDef) {
+                //把属性继承下去
                 VarDef varDef = (VarDef)node;
                 if (isStatic) {
                     varDef.setStaticTrue();

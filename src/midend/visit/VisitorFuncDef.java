@@ -22,7 +22,7 @@ public class VisitorFuncDef {
     public static void visitFuncDef(FuncDef funcDef) {
         FuncSymbol symbol = funcDef.getSymbol();
 
-        IrType returnType = getReturnType(symbol);
+        IrType returnType = IrTypeConverter.toIrScalar(symbol.getSymbolType().baseType());
 
         // 创建函数，同时建立入口基本块
         IrFunction function = IrBuilder.createFunction(symbol.getSymbolName(), returnType);
@@ -45,7 +45,7 @@ public class VisitorFuncDef {
     }
 
     private static void visitFormalParam(ValueSymbol symbol) {
-        IrType baseType = symbol.isChar() ? IrBaseType.INT8 : IrBaseType.INT32;
+        IrType baseType = IrTypeConverter.toIrScalar(symbol.getSymbolType().baseType());
         IrType parameterType = symbol.isArray() ? new IrPointerType(baseType) : baseType;
 
         IrParameter parameter = IrBuilder.createParameter(parameterType);
@@ -58,17 +58,6 @@ public class VisitorFuncDef {
             IrValue address = createLocalStorage(symbol, baseType);
             storeValue(parameter, address);
         }
-
-    }
-
-    private static IrType getReturnType(FuncSymbol symbol) {
-        return switch (symbol.getSymbolType()) {
-            case INT_FUNC -> IrBaseType.INT32;
-            case CHAR_FUNC -> IrBaseType.INT8;
-            case VOID_FUNC -> IrBaseType.VOID;
-
-            default -> throw new IllegalStateException("非法的函数返回类型");
-        };
     }
 
     /*

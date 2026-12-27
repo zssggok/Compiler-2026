@@ -38,19 +38,21 @@ public class SymbolManager {
 
     private static void initLibraryFunctions() {
         //初始化库函数
-        addLibraryFunction("get_int", SymbolType.INT_FUNC);
-        addLibraryFunction("get_char", SymbolType.CHAR_FUNC);
-        addLibraryFunction("get_string", SymbolType.VOID_FUNC, SymbolType.CHAR_ARRAY, SymbolType.INT);
-        addLibraryFunction("put_int", SymbolType.VOID_FUNC, SymbolType.INT);
-        addLibraryFunction("put_char", SymbolType.VOID_FUNC, SymbolType.CHAR);
-        addLibraryFunction("put_string", SymbolType.VOID_FUNC, SymbolType.CHAR_ARRAY);
+        addLibraryFunction("get_int", DataType.INT);
+        addLibraryFunction("get_char", DataType.CHAR);
+        addLibraryFunction("get_string", DataType.VOID, DataType.CHAR_ARRAY, DataType.INT);
+        addLibraryFunction("put_int", DataType.VOID, DataType.INT);
+        addLibraryFunction("put_char", DataType.VOID, DataType.CHAR);
+        addLibraryFunction("put_string", DataType.VOID, DataType.CHAR_ARRAY);
     }
 
-    private static void addLibraryFunction(String name, SymbolType returnType, SymbolType... paramTypes) {
+    private static void addLibraryFunction(String name, DataType returnType, DataType... paramTypes) {
         //将库函数添加到符号表里面
-        FuncSymbol function = new FuncSymbol(name, returnType, 0);
+        FuncSymbol function = new FuncSymbol(name, SymbolType.getFuncType(returnType), 0);
         for (int i = 0; i < paramTypes.length; i++) {
-            ValueSymbol param = new ValueSymbol("param" + i, paramTypes[i], 0);
+            DataType type = paramTypes[i];
+            SymbolType symbolType = SymbolType.getValueType(type.elementType(), false, false, type.isArray());
+            ValueSymbol param = new ValueSymbol("param" + i, symbolType, 0);
             function.addFormalParam(param);
         }
         libraryFunctions.put(name, function);

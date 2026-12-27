@@ -14,6 +14,9 @@ public class PrimaryExp extends Node {
         super(SyntaxType.PRIMARY_EXP);
     }
 
+    /*
+    Part1:语法分析部分
+     */
     @Override
     public void parse() {
         if (getPresentTokenType().equals(TokenType.LPARENT)) {
@@ -37,10 +40,10 @@ public class PrimaryExp extends Node {
         }
     }
 
-    public DataType getDataType() {
-        return dataType;
-    }
 
+    /*
+    Part2:语义分析部分
+     */
     @Override
     public void visit() {
         super.visit();
@@ -59,19 +62,21 @@ public class PrimaryExp extends Node {
         }
     }
 
+    public DataType getDataType() {
+        return dataType;
+    }
+
     public int calculateConstValue() {
         Node first = components.get(0);
 
         if (first instanceof Number) {
             return ((Number) first).getValue();
-        }
-
-        if (first instanceof LVal) {
+        } else if (first instanceof LVal) {
             return ((LVal) first).calculateConstValue();
+        } else {
+            // '(' Exp ')'
+            Exp exp = (Exp) components.get(1);
+            return exp.calculateConstValue();
         }
-
-        // '(' Exp ')'
-        Exp exp = (Exp) components.get(1);
-        return exp.calculateConstValue();
     }
 }

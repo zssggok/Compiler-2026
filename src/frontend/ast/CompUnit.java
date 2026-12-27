@@ -12,20 +12,31 @@ public class CompUnit extends Node {
         super(SyntaxType.COMP_UNIT);
     }
 
+    /*
+    Part1:语法分析部分
+     */
     @Override
     public void parse() {
         //Decl
-        while (SyntaxCheck.isGlobalDeclStart(getPresentTokenType(), peek(1).getType(), peek(2).getType())) {
+        while (SyntaxCheck.isGlobalDeclStart(peek(0).getType(), peek(1).getType(), peek(2).getType())) {
             this.addNode(new Decl());
         }
 
         //Func
-        while (SyntaxCheck.isFuncDefStart(getPresentTokenType(), peek(1).getType())) {
+        while (SyntaxCheck.isFuncDefStart(peek(0).getType(), peek(1).getType())) {
             this.addNode(new FuncDef());
         }
 
         //MainFunc
         this.addNode(new MainFuncDef());
+    }
+
+    /*
+    Part2:语义分析部分
+     */
+    @Override
+    public void visit() {
+        super.visit();
     }
 
     //给Visitor提供的读取接口

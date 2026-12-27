@@ -1,5 +1,6 @@
 package midend.llvm.instr;
 
+import backend.mips.Register;
 import midend.llvm.type.IrBaseType;
 import midend.llvm.value.IrValue;
 
@@ -34,6 +35,7 @@ public class MoveInstr extends Instr {
 
     @Override
     public void toMips() {
-        throw new UnsupportedOperationException("MoveInstr 由优化版 MIPS 后端（OptMipsGenerator）负责翻译");
+        loadValueToRegister(getSrc(), Register.T0);
+        saveRegisterResult(getDst(), Register.T0);
     }
 }

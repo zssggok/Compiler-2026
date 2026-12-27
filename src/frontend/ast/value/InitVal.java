@@ -15,6 +15,9 @@ public class InitVal extends Node {
         super(SyntaxType.INIT_VAL);
     }
 
+    /*
+    Part1:语法分析部分
+     */
     public void parse() {
         // {...} 形式的初值
         if (getPresentTokenType().equals(TokenType.LBRACE)) {
@@ -44,6 +47,13 @@ public class InitVal extends Node {
         }
     }
 
+    /*
+    Part2:语义分析部分
+     */
+    public void visit() {
+        super.visit();
+    }
+
     public void checkType(DataType expectedType) {
         for (Node child : components) {
             if (child instanceof Exp) {
@@ -51,14 +61,14 @@ public class InitVal extends Node {
                 DataType actualType = expression.getDataType();
 
                 if (actualType != DataType.ERROR && actualType != expectedType) {
-                    //e类错误：定义初始化的类型和声明的类型不同
+                    //e类错误:定义初始化的类型和声明的类型不同
                     addSemanticError(expression.getLine(), 'e');
                 }
             } else if (child instanceof StringConst) {
                 StringConst string = (StringConst) child;
 
                 if (expectedType != DataType.CHAR) {
-                    //e类错误：定义初始化的类型和声明的类型不同
+                    //e类错误:定义初始化的类型和声明的类型不同
                     addSemanticError(string.getLine(), 'e');
                 }
             }

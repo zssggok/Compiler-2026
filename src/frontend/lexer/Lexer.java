@@ -76,26 +76,32 @@ public class Lexer {
 
         char c = input.charAt(pos);
         if (Character.isDigit(c)) {
+            //数值常量
             curToken = this.getNumber();
+
         } else if (c == '\"') {
+            //字符串常量
             curToken = this.getString();
+
         } else if (c == '\'') {
+            //字符常量
             curToken = this.getChar();
+
         } else if (Character.isLetter(c) || c == '_') {
+            //标识符与保留字
             curToken = this.getWord();
+
         } else if ("+-*/%;,:()[]{}<>=!&|".indexOf(c) >= 0) {
+            //界符与运算符
             curToken = getSymbol();
+
         } else {
             throw new IllegalStateException("未预期的字符：" + c);
         }
     }
 
-    public Token peekToken() {
-        return this.curToken;
-    }
-
-    //识别Token并赋值给curToken
     private Token getNumber() {
+        //识别数值常量
         StringBuilder sb = new StringBuilder();
         while (pos < input.length() && Character.isDigit(input.charAt(pos))) {
             sb.append(input.charAt(pos));
@@ -106,6 +112,7 @@ public class Lexer {
     }
 
     private Token getString() {
+        //识别字符串常量
         StringBuilder sb = new StringBuilder();
         sb.append(input.charAt(pos));
         advance();
@@ -119,6 +126,7 @@ public class Lexer {
     }
 
     private Token getChar() {
+        //识别字符常量
         StringBuilder sb = new StringBuilder();
         sb.append(input.charAt(pos));
         advance();
@@ -136,6 +144,7 @@ public class Lexer {
     }
 
     private Token getWord() {
+        //识别标识符和保留字
         StringBuilder sb = new StringBuilder();
         while (pos < input.length() &&
                         (Character.isLetter(input.charAt(pos))
@@ -146,16 +155,18 @@ public class Lexer {
         }
         String word = sb.toString();
         if (KEYWORDS.containsKey(word)) {
+            //保留字
             return new Token(KEYWORDS.get(word), word, this.line);
         } else {
+            //标识符
             return new Token(TokenType.IDENFR,  word, this.line);
         }
     }
 
     private Token getSymbol() {
+        //界符和标识符
         char c = input.charAt(pos);
-        char next = pos + 1 < input.length()
-                ? input.charAt(pos + 1) : '\0';
+        char next = pos + 1 < input.length() ? input.charAt(pos + 1) : '\0';
 
         if (c == '+') {
             advance();
@@ -290,6 +301,10 @@ public class Lexer {
             }
             advance();
         }
+    }
+
+    public Token peekToken() {
+        return this.curToken;
     }
 
 }

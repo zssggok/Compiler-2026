@@ -11,18 +11,27 @@ public class JumpInstr extends Instr {
         this.addUseValue(targetBlock);
     }
 
-    public IrBasicBlock getTargetBlock() {
-        return (IrBasicBlock) useValueList.get(0);
-    }
-
+    /*
+    Part1:生成LLVM
+     */
     @Override
     public String toString() {
         //eg: br label %b1
         return "br label %" + getTargetBlock().getIrName();
     }
 
+    /*
+    Part2:生成Mips
+     */
     @Override
     public void toMips() {
         new MipsJump(MipsJump.JumpType.J, getTargetBlock().getMipsLabel());
+    }
+
+    /*
+    Part3:基础读取接口
+     */
+    public IrBasicBlock getTargetBlock() {
+        return (IrBasicBlock) useValueList.get(0);
     }
 }

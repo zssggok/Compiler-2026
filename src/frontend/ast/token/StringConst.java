@@ -14,13 +14,13 @@ public class StringConst extends Node {
         super(SyntaxType.STRING_CONST);
     }
 
+    /*
+    Part1:语法分析部分
+     */
+    @Override
     public void parse() {
-        token = getPresentToken();
+        token = peek(0);
         readToken();
-    }
-
-    public String toString() {
-        return token.getType() + " " + token.getOrigin();
     }
 
     public Token getToken() {
@@ -33,30 +33,6 @@ public class StringConst extends Node {
 
     public int getLine() {
         return token.getLine();
-    }
-
-    public ArrayList<DataType> getFormatTypes() {
-        ArrayList<DataType> types = new ArrayList<>();
-        String text = getTokenString();
-
-        for (int i = 0; i < text.length() - 1; i++) {
-            if (text.charAt(i) == '%') {
-                char next = text.charAt(i + 1);
-
-                if (next == 'd') {
-                    types.add(DataType.INT);
-                    i++;
-                } else if (next == 'c') {
-                    types.add(DataType.CHAR);
-                    i++;
-                } else if (next == 's') {
-                    types.add(DataType.CHAR_ARRAY);
-                    i++;
-                }
-            }
-        }
-
-        return types;
     }
 
     public ArrayList<Integer> getByteValues() {
@@ -75,5 +51,10 @@ public class StringConst extends Node {
         }
 
         return values;
+    }
+
+    @Override
+    public String toString() {
+        return token.getType() + " " + token.getOrigin();
     }
 }

@@ -13,13 +13,16 @@ import java.util.ArrayList;
 
 public class VarDef extends Node {
     private boolean isStatic = false;
-    private String baseType;
+    private DataType baseType;
     private ValueSymbol symbol;
 
     public VarDef() {
         super(SyntaxType.VAR_DEF);
     }
 
+    /*
+    Part1:语法分析部分
+     */
     @Override
     public void parse() {
         //Ident
@@ -44,6 +47,17 @@ public class VarDef extends Node {
         }
     }
 
+    /*
+    Part2:语义分析部分
+     */
+    public void setStaticTrue() {
+        isStatic = true;
+    }
+
+    public void setBaseType(DataType baseType) {
+        this.baseType = baseType;
+    }
+
     @Override
     public void visit() {
         super.visit();
@@ -57,6 +71,7 @@ public class VarDef extends Node {
             if (child instanceof TokenNode) {
                 TokenNode tokenNode = (TokenNode) child;
                 if (tokenNode.getToken().getType().equals(TokenType.LBRACK)) {
+                    //看到[，就可以判断是数组
                     isArray = true;
                     break;
                 }
@@ -79,7 +94,7 @@ public class VarDef extends Node {
         }
 
         //检查initializer和申明的类型是否一致
-        DataType expectedType = "int".equals(baseType) ? DataType.INT : DataType.CHAR;
+        DataType expectedType = baseType;
         for (Node child : components) {
             if (child instanceof InitVal) {
                 InitVal initVal = (InitVal) child;
@@ -108,7 +123,7 @@ public class VarDef extends Node {
             }
 
             if (symbol.isGlobal() || symbol.isStatic()) {
-                //必须先申明，因为varDef可能不带initVal
+                //必须先申明values，因为varDef可能不带initVal
                 ArrayList<Integer> values = new ArrayList<>();
                 //寻找initVal
                 for (Node child : components) {
@@ -118,25 +133,14 @@ public class VarDef extends Node {
                         break;
                     }
                 }
+                //为了保证找到/找不到都会填初值，所以必须放在for的外面
                 symbol.setInitialValues(completeInitialValues(values));
             }
         }
-
-    }
-
-    public void setStaticTrue() {
-        isStatic = true;
-    }
-
-    public void setBaseType(String baseType) {
-        this.baseType = baseType;
-    }
-
-    public ValueSymbol getSymbol() {
-        return symbol;
     }
 
     private ArrayList<Integer> completeInitialValues(ArrayList<Integer> values) {
+        //填充默认的0
         int size = symbol.isArray() ? symbol.getArrayLength() : 1;
 
         ArrayList<Integer> completed = new ArrayList<>();
@@ -145,5 +149,10 @@ public class VarDef extends Node {
         }
 
         return completed;
+    }
+
+    //给Visitor提供的读取接口
+    public ValueSymbol getSymbol() {
+        return symbol;
     }
 }

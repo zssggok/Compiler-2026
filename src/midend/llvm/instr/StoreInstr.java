@@ -15,14 +15,9 @@ public class StoreInstr extends Instr {
         this.addUseValue(pointer);
     }
 
-    public IrValue getValue() {
-        return useValueList.get(0);
-    }
-
-    public IrValue getPointer() {
-        return useValueList.get(1);
-    }
-
+    /*
+    Part1:生成LLVM
+     */
     @Override
     public String toString() {
         IrValue value = getValue();
@@ -31,6 +26,9 @@ public class StoreInstr extends Instr {
         return "store " + value.getIrType() + " " + value.getIrName() + ", " + pointer.getIrType() + " " + pointer.getIrName();
     }
 
+    /*
+    Part2:生成Mips
+     */
     @Override
     public void toMips() {
         // 取得准备写入的值
@@ -56,5 +54,16 @@ public class StoreInstr extends Instr {
 
         // 写入目标地址
         new MipsLsu(storeType, Register.T0, Register.T1, 0);
+    }
+
+    /*
+    Part3:基础读取接口
+     */
+    public IrValue getValue() {
+        return useValueList.get(0);
+    }
+
+    public IrValue getPointer() {
+        return useValueList.get(1);
     }
 }

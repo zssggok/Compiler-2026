@@ -13,6 +13,9 @@ public class BlockItem extends Node {
         this.isPrint = false;
     }
 
+    /*
+    Part1:语法分析部分
+     */
     @Override
     public void parse() {
         TokenType type = getPresentTokenType();
@@ -24,7 +27,16 @@ public class BlockItem extends Node {
         }
     }
 
+    /*
+    Part2:语义分析部分
+     */
+    @Override
+    public void visit() {
+        super.visit();
+    }
+
     public boolean isReturnStmt() {
+        //Block会调用此方法，判断某个语句是不是return语句
         Node child = components.get(0);
 
         return child instanceof Stmt && ((Stmt) child).isReturnStmt();

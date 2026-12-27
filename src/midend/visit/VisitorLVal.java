@@ -15,7 +15,7 @@ public class VisitorLVal {
         ValueSymbol symbol = lVal.getSymbol();
         IrValue address = getStorage(symbol);
         Exp indexExp = lVal.getIndexExp();
-
+        //这里返回的是符号对应的地址
         if (!symbol.isArray()) {
             //标量
             return address;
@@ -30,7 +30,7 @@ public class VisitorLVal {
         ValueSymbol symbol = lVal.getSymbol();
         IrValue address = getStorage(symbol);
         Exp indexExp = lVal.getIndexExp();
-
+        //这里返回的是符号对应的值
         if (symbol.isArray()) {
             //数组类型
             IrValue finalAddress = null;

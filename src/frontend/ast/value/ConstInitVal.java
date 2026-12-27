@@ -15,6 +15,9 @@ public class ConstInitVal extends Node {
         super(SyntaxType.CONST_INIT_VAL);
     }
 
+    /*
+    Part1:语法分析部分
+     */
     public void parse() {
         if (getPresentTokenType().equals(TokenType.LBRACE)) {
             //{
@@ -43,21 +46,29 @@ public class ConstInitVal extends Node {
         }
     }
 
+    /*
+    Part2:语义分析部分
+     */
+    public void visit() {
+        super.visit();
+    }
+
     public void checkType(DataType expectedType) {
+        //检查初始化类型和标识符类型是否一致
         for (Node child : components) {
             if (child instanceof ConstExp) {
                 ConstExp expression = (ConstExp) child;
                 DataType actualType = expression.getDataType();
 
                 if (actualType != DataType.ERROR && actualType != expectedType) {
-                    //e类错误：定义初始化的类型和声明的类型不同
+                    //e类错误:定义初始化的类型和声明的类型不同
                     addSemanticError(expression.getLine(), 'e');
                 }
             } else if (child instanceof StringConst) {
                 StringConst string = (StringConst) child;
 
                 if (expectedType != DataType.CHAR) {
-                    //e类错误：定义初始化的类型和声明的类型不同
+                    //e类错误:定义初始化的类型和声明的类型不同
                     addSemanticError(string.getLine(), 'e');
                 }
             }
@@ -65,6 +76,7 @@ public class ConstInitVal extends Node {
     }
 
     public ArrayList<Integer> calculateConstValues() {
+        //计算出初始化的值
         ArrayList<Integer> values = new ArrayList<>();
 
         for (Node child : components) {

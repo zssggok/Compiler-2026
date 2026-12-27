@@ -3,6 +3,7 @@ package frontend.ast.token;
 import frontend.ast.Node;
 import frontend.ast.SyntaxType;
 import frontend.lexer.Token;
+import midend.symbol.DataType;
 
 public class BType extends Node {
     private Token token;
@@ -11,26 +12,29 @@ public class BType extends Node {
         super(SyntaxType.BTYPE);
     }
 
+    /*
+    Part1:语法分析部分
+     */
     @Override
     public void parse() {
-        this.token = getPresentToken();
+        this.token = peek(0);
         readToken();
-    }
-
-    @Override
-    public String toString() {
-        return token.getType() + " " + token.getOrigin();
     }
 
     public Token getToken() {
         return token;
     }
 
-    public String getTokenString() {
-        return token.getOrigin();
-    }
-
     public int getLine() {
         return token.getLine();
+    }
+
+    public DataType getDataType() {
+        return TypeKeyword.toDataType(token.getType());
+    }
+
+    @Override
+    public String toString() {
+        return token.getType() + " " + token.getOrigin();
     }
 }

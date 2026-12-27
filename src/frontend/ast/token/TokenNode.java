@@ -12,7 +12,7 @@ public class TokenNode extends Node {
     }
 
     public void parse() {
-        this.token = getPresentToken();
+        this.token = peek(0);
         readToken();
     }
 

@@ -16,6 +16,9 @@ public class FuncDef extends Node {
     }
     private FuncSymbol symbol;
 
+    /*
+    Part1:语法分析部分
+     */
     @Override
     public void parse() {
         //func_type
@@ -38,6 +41,9 @@ public class FuncDef extends Node {
         this.addNode(new Block());
     }
 
+    /*
+    Part2:语义分析部分
+     */
     @Override
     public void visit() {
         //函数返回值类型
@@ -45,7 +51,7 @@ public class FuncDef extends Node {
         //函数标识符
         Ident ident = (Ident) components.get(1);
         //转化为真正的函数类型
-        SymbolType symbolType = SymbolType.getFuncType(funcType.getTokenString());
+        SymbolType symbolType = SymbolType.getFuncType(funcType.getDataType());
         //存入符号表
         this.symbol = new FuncSymbol(ident.getTokenString(), symbolType, ident.getLine());
         SymbolManager.addSymbol(this.symbol);
@@ -56,6 +62,8 @@ public class FuncDef extends Node {
 
         //进入新的作用域
         SymbolManager.enterScope();
+
+        //遍历子节点
         for (Node child : components) {
             child.visit();
             if (child instanceof FuncFormalParamS) {
@@ -66,22 +74,25 @@ public class FuncDef extends Node {
                 }
             }
         }
-        if (symbolType == SymbolType.INT_FUNC || symbolType == SymbolType.CHAR_FUNC) {
+
+        if (symbolType.baseType() != DataType.VOID) {
             //如果函数类型不是void，检查有没有return语句
             Block block = (Block) components.get(components.size() - 1);
             block.checkMissingReturn();
         }
+
+        //退出作用域
         SymbolManager.leaveScope();
 
         //当前函数分析结束，恢复状态
         SymbolManager.setCurrentReturnType(previousReturnType);
     }
 
+    //给Visitor提供的接口
     public FuncSymbol getSymbol() {
         return symbol;
     }
 
-    //给Visitor提供的接口
     public Block getBlock() {
         return (Block) components.get(components.size() - 1);
     }

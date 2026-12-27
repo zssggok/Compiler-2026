@@ -30,6 +30,7 @@ public class VisitorBlock {
     }
 
     public static boolean isCurrentBlockTerminated() {
+        //判断这个基本块是不是已经结束了
         ArrayList<Instr> instructions = IrBuilder.getCurrentBasicBlock().getInstrList();
 
         if (instructions.isEmpty()) {

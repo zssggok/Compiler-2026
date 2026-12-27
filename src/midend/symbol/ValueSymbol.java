@@ -33,43 +33,23 @@ public class ValueSymbol extends Symbol {
     Part2:获取符号的性质
      */
     public boolean isConst() {
-        return switch (getSymbolType()) {
-            case CONST_INT, CONST_CHAR,
-                 CONST_INT_ARRAY, CONST_CHAR_ARRAY -> true;
-            default -> false;
-        };
+        return getSymbolType().isConst();
     }
 
     public boolean isStatic() {
-        return switch (getSymbolType()) {
-            case STATIC_INT, STATIC_CHAR,
-                 STATIC_INT_ARRAY, STATIC_CHAR_ARRAY -> true;
-            default -> false;
-        };
+        return getSymbolType().isStatic();
     }
 
     public boolean isArray() {
-        return switch (getSymbolType()) {
-            case INT_ARRAY, CONST_INT_ARRAY, STATIC_INT_ARRAY,
-                 CHAR_ARRAY, CONST_CHAR_ARRAY, STATIC_CHAR_ARRAY -> true;
-            default -> false;
-        };
+        return getSymbolType().isArray();
     }
 
     public boolean isChar() {
-        return switch (getSymbolType()) {
-            case CHAR, CONST_CHAR, STATIC_CHAR,
-                 CHAR_ARRAY, CONST_CHAR_ARRAY, STATIC_CHAR_ARRAY -> true;
-            default -> false;
-        };
+        return getSymbolType().baseType() == DataType.CHAR;
     }
 
     public boolean isInt() {
-        return switch (getSymbolType()) {
-            case INT,  CONST_INT, STATIC_INT,
-                 INT_ARRAY, CONST_INT_ARRAY, STATIC_INT_ARRAY -> true;
-            default -> false;
-        };
+        return getSymbolType().baseType() == DataType.INT;
     }
 
     /*

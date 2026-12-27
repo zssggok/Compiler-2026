@@ -24,14 +24,9 @@ public class CallInstr extends Instr {
         }
     }
 
-    public IrFunction getTargetFunction() {
-        return (IrFunction) useValueList.get(0);
-    }
-
-    public ArrayList<IrValue> getParamList() {
-        return new ArrayList<>(useValueList.subList(1, useValueList.size()));
-    }
-
+    /*
+    Part1:生成LLVM
+     */
     @Override
     public String toString() {
         StringBuilder builder = new StringBuilder();
@@ -57,6 +52,9 @@ public class CallInstr extends Instr {
         return builder.toString();
     }
 
+    /*
+    Part2:生成Mips
+     */
     @Override
     public void toMips() {
         // 有返回值时，先给调用结果预留栈槽
@@ -96,4 +94,16 @@ public class CallInstr extends Instr {
             saveRegisterResult(this, Register.V0);
         }
     }
+
+    /*
+    Part3:基础读取接口
+     */
+    public IrFunction getTargetFunction() {
+        return (IrFunction) useValueList.get(0);
+    }
+
+    public ArrayList<IrValue> getParamList() {
+        return new ArrayList<>(useValueList.subList(1, useValueList.size()));
+    }
+
 }

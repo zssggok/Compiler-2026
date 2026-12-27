@@ -15,16 +15,11 @@ public class GetStringInstr extends IoInstr {
         this.addUseValue(maxLen);
     }
 
+    /*
+    Part1:生成LLVM
+     */
     public static String getDeclare() {
         return "declare void @get_string(i8*, i32)";
-    }
-
-    public IrValue getBuffer() {
-        return useValueList.get(0);
-    }
-
-    public IrValue getMaxLen() {
-        return useValueList.get(1);
     }
 
     @Override
@@ -33,12 +28,26 @@ public class GetStringInstr extends IoInstr {
         return "call void @get_string(i8* " + getBuffer().getIrName() + ", i32 " + getMaxLen().getIrName() + ")";
     }
 
+    /*
+    Part2:生成Mips
+     */
     @Override
     public void toMips() {
         loadValueToRegister(getBuffer(), Register.A0);
         loadValueToRegister(getMaxLen(), Register.A1);
-
         new MarsLi(Register.V0, 8);
         new MipsSyscall();
     }
+
+    /*
+    Part3:基础读取接口
+     */
+    public IrValue getBuffer() {
+        return useValueList.get(0);
+    }
+
+    public IrValue getMaxLen() {
+        return useValueList.get(1);
+    }
+
 }

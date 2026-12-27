@@ -12,6 +12,11 @@ import java.util.*;
 //控制流图化简：清理死代码，多余跳转，不可达块和分支化简等
 public class SimplifyCfgPass {
 
+    public static void pruneAfterRewrite(IrFunction function) {
+        trimAfterTerminator(function);
+        removeUnreachableBlocks(function);
+    }
+
     public static boolean runOnFunction(IrFunction function) {
         boolean anyChanged = false, changed = true;
         while (changed) {

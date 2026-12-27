@@ -3,6 +3,8 @@ package optimize.midend;
 import midend.llvm.IrBuilder;
 import midend.llvm.instr.*;
 import midend.llvm.instr.io.GetStringInstr;
+import midend.llvm.instr.io.PrintStringInstr;
+import midend.llvm.type.IrArrayType;
 import midend.llvm.type.IrBaseType;
 import midend.llvm.type.IrPointerType;
 import midend.llvm.type.IrType;
@@ -11,6 +13,7 @@ import midend.llvm.value.IrFunction;
 import midend.llvm.value.IrGlobalValue;
 import midend.llvm.value.IrValue;
 import optimize.OptUtil;
+import optimize.OptimizeConfig;
 import optimize.analysis.CfgAnalysis;
 import optimize.analysis.DomAnalysis;
 import optimize.analysis.LoopAnalysis;
@@ -18,9 +21,8 @@ import optimize.analysis.SideEffectAnalysis;
 
 import java.util.*;
 
-//循环不变代码外提（LICM：纯指令、只读/纯调用、不变 Load）与循环标量内存提升（Loop Register Promotion）
 public class LoopInvariantOptPass {
-
+    // 循环不变代码外提
     public static boolean runOnFunction(IrFunction function, SideEffectAnalysis sideEffect) {
         if (function.getBasicBlocks().isEmpty()) return false;
         boolean anyChanged = false;
@@ -29,12 +31,13 @@ public class LoopInvariantOptPass {
         CfgAnalysis cfg = loopAnalysis.getCfg();
 
         for (LoopAnalysis.NaturalLoop loop : loopAnalysis.getLoopsInnerFirst()) {
-            boolean hoisted = hoistLoopInvariants(loop, function, cfg, dom, sideEffect);
-            boolean promoted = promoteLoopMemory(loop, function, cfg, dom, sideEffect);
+            boolean hoisted = OptimizeConfig.ENABLE_LICM && hoistLoopInvariants(loop, function, cfg, sideEffect);
+            boolean promoted = OptimizeConfig.ENABLE_LOOP_MEMORY_PROMOTION
+                    && promoteLoopMemory(loop, function, cfg, dom, sideEffect);
             if (hoisted || promoted) {
                 anyChanged = true;
                 if (promoted) {
-                    Mem2RegPass.runOnFunction(function);
+                    if (OptimizeConfig.ENABLE_MEM2REG) Mem2RegPass.runOnFunction(function);
                     return true;
                 }
             }
@@ -46,7 +49,7 @@ public class LoopInvariantOptPass {
     Part1:循环不变代码外提
      */
     private static boolean hoistLoopInvariants(LoopAnalysis.NaturalLoop loop, IrFunction function,
-                                               CfgAnalysis cfg, DomAnalysis dom, SideEffectAnalysis sideEffect) {
+                                               CfgAnalysis cfg, SideEffectAnalysis sideEffect) {
         List<StoreInstr> loopStores = new ArrayList<>();
         List<CallInstr> loopCalls = new ArrayList<>();
         boolean loopHasGetString = false;
@@ -64,9 +67,8 @@ public class LoopInvariantOptPass {
             iterChanged = false;
             for (IrBasicBlock bb : cfg.getRpoBlocks()) {
                 if (!loop.contains(bb)) continue;
-                boolean guaranteedExec = dominatesAllLatches(bb, loop, dom);
                 for (Instr instr : new ArrayList<>(bb.getInstrList())) {
-                    if (!canHoist(instr, loop, guaranteedExec, loopStores, loopCalls, loopHasGetString, sideEffect)) continue;
+                    if (!canHoist(instr, loop, loopStores, loopCalls, loopHasGetString, sideEffect)) continue;
                     if (preheader == null) preheader = LoopAnalysis.ensurePreheader(loop, function, cfg);
                     bb.detachInstr(instr);
                     preheader.addInstrBeforeTerminator(instr);
@@ -78,54 +80,38 @@ public class LoopInvariantOptPass {
         return changed;
     }
 
-    private static boolean canHoist(Instr instr, LoopAnalysis.NaturalLoop loop, boolean guaranteedExec,
-                                    List<StoreInstr> loopStores, List<CallInstr> loopCalls,
-                                    boolean loopHasGetString, SideEffectAnalysis sideEffect) {
-        if (instr instanceof PhiInstr || instr.isTerminator() || instr instanceof StoreInstr || instr instanceof AllocateInstr) {
+    private static boolean canHoist(Instr instr, LoopAnalysis.NaturalLoop loop,
+            List<StoreInstr> loopStores, List<CallInstr> loopCalls, boolean loopHasGetString,
+            SideEffectAnalysis sideEffect) {
+        //判断某条指令是不是可以安全外提
+        if (instr instanceof PhiInstr || instr.isTerminator() || instr instanceof StoreInstr
+                || instr instanceof AllocateInstr) {
             return false;
         }
+
+        //纯算术
         if (instr instanceof AluInstr alu) {
-            if (!allOperandsInvariant(alu, loop)) return false;
+            if (!allOperandsInvariant(alu, loop))
+                return false;
             if (alu.getAluOp() == AluInstr.AluType.SDIV || alu.getAluOp() == AluInstr.AluType.SREM) {
                 Integer r = OptUtil.getConstInt(alu.getValueR());
-                return (r != null && r != 0) || guaranteedExec;
+                return r != null && r != 0 && r != -1;
             }
             return true;
         }
-        if (instr instanceof CompareInstr || instr instanceof GepInstr || instr instanceof ExtendInstr || instr instanceof TruncInstr) {
+
+        //比较、GEP、类型转换
+        if (instr instanceof CompareInstr || instr instanceof GepInstr || instr instanceof ExtendInstr
+                || instr instanceof TruncInstr) {
             return allOperandsInvariant(instr, loop);
         }
-        if (instr instanceof CallInstr call && sideEffect != null) {
-            if (!guaranteedExec || !allOperandsInvariant(call, loop)) return false;
-            SideEffectAnalysis.FuncSummary sum = sideEffect.getSummary(call.getTargetFunction());
-            if (!sum.isReadOnly()) return false;
-            if (sum.isStrictlyPure()) return true;
-            if (loopHasGetString) return false;
-            if (sum.readsUnknown || sum.readsPtrParam) {
-                if (!loopStores.isEmpty()) {
-                    if (sum.readsUnknown) return false;
-                    for (IrValue arg : call.getParamList()) {
-                        if (arg.getIrType() instanceof IrPointerType) {
-                            for (StoreInstr st : loopStores) {
-                                if (sideEffect.mayAlias(arg, st.getPointer())) return false;
-                            }
-                        }
-                    }
-                }
-                for (CallInstr other : loopCalls) {
-                    if (other != call && !sideEffect.isReadOnly(other.getTargetFunction())) return false;
-                }
-            }
-            for (IrGlobalValue readGv : sum.readGlobals) {
-                for (StoreInstr st : loopStores) { if (sideEffect.mayAlias(readGv, st.getPointer())) return false; }
-                for (CallInstr other : loopCalls) { if (other != call && sideEffect.callMayWrite(other, readGv)) return false; }
-            }
-            return true;
-        }
+
+        // The preheader also runs when the loop executes zero times.
+        // A read-only call is not necessarily safe to execute speculatively.
         if (instr instanceof LoadInstr load && sideEffect != null) {
             IrValue ptr = load.getPointer();
             if (!isValueLoopInvariant(ptr, loop) || loopHasGetString) return false;
-            if (!(guaranteedExec || ptr instanceof IrGlobalValue || ptr instanceof AllocateInstr)) return false;
+            if (!isSafeToDereference(ptr)) return false;
             for (StoreInstr st : loopStores) { if (sideEffect.mayAlias(ptr, st.getPointer())) return false; }
             for (CallInstr call : loopCalls) { if (sideEffect.callMayWrite(call, ptr)) return false; }
             return true;
@@ -133,12 +119,25 @@ public class LoopInvariantOptPass {
         return false;
     }
 
-    /*
-    Part2:循环标量内存提升（Loop Register Promotion）
-     */
-    private static boolean promoteLoopMemory(LoopAnalysis.NaturalLoop loop, IrFunction function,
-                                             CfgAnalysis cfg, DomAnalysis dom, SideEffectAnalysis sideEffect) {
-        if (sideEffect == null || loop.getExits().size() != 1) return false;
+    private static boolean isSafeToDereference(IrValue ptr) {
+        if (ptr instanceof IrGlobalValue || ptr instanceof AllocateInstr) return true;
+        if (!(ptr instanceof GepInstr gep)) return false;
+
+        IrValue base = gep.getPointer();
+        Integer index = OptUtil.getConstInt(gep.getOffset());
+        IrType target = ((IrPointerType) base.getIrType()).getTargetType();
+        return index != null && index >= 0
+                && (target instanceof IrArrayType array ? index < array.getArraySize() : index == 0)
+                && isSafeToDereference(base);
+    }
+
+
+    private static boolean promoteLoopMemory(LoopAnalysis.NaturalLoop loop, IrFunction function, CfgAnalysis cfg,
+            DomAnalysis dom, SideEffectAnalysis sideEffect) {
+        //循环标量内存优化
+        if (sideEffect == null || loop.getExits().size() != 1) {
+            return false;
+        }
         IrBasicBlock exitBlock = loop.getExits().get(0);
         for (IrBasicBlock pred : cfg.getPreds(exitBlock)) {
             if (!loop.contains(pred)) return false;
@@ -152,7 +151,7 @@ public class LoopInvariantOptPass {
                 if (instr instanceof LoadInstr ld) allLoads.add(ld);
                 else if (instr instanceof StoreInstr st) allStores.add(st);
                 else if (instr instanceof CallInstr call) allCalls.add(call);
-                else if (instr instanceof GetStringInstr) return false;
+                else if (instr instanceof GetStringInstr || instr instanceof PrintStringInstr) return false;
             }
         }
         if (allStores.isEmpty()) return false;
@@ -160,7 +159,7 @@ public class LoopInvariantOptPass {
         Set<IrValue> checkedPtrs = new HashSet<>();
         for (StoreInstr candStore : allStores) {
             IrValue ptr = candStore.getPointer();
-            if (!checkedPtrs.add(ptr) || !isValueLoopInvariant(ptr, loop)) continue;
+            if (!checkedPtrs.add(ptr) || !isValueLoopInvariant(ptr, loop) || !isSafeToDereference(ptr)) continue;
             IrType elemType = ((IrPointerType) ptr.getIrType()).getTargetType();
             if (elemType != IrBaseType.INT32 && elemType != IrBaseType.INT8) continue;
             if (!dominatesAllLatches(candStore.getInBasicBlock(), loop, dom) && !(ptr instanceof IrGlobalValue)) continue;
@@ -207,8 +206,7 @@ public class LoopInvariantOptPass {
     }
 
     private static boolean allOperandsInvariant(Instr instr, LoopAnalysis.NaturalLoop loop) {
-        List<IrValue> ops = (instr instanceof CallInstr call) ? call.getParamList() : instr.getUseValueList();
-        for (IrValue op : ops) {
+        for (IrValue op : instr.getUseValueList()) {
             if (!isValueLoopInvariant(op, loop)) return false;
         }
         return true;

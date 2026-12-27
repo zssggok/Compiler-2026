@@ -7,13 +7,11 @@ import frontend.ast.func.MainFuncDef;
 import java.util.ArrayList;
 
 public class Visitor {
-    private final CompUnit compUnit;
     private final ArrayList<Decl> decls;
     private final ArrayList<FuncDef> funcDefs;
     private final MainFuncDef mainFuncDef;
 
     public Visitor(CompUnit compUnit) {
-        this.compUnit = compUnit;
         this.decls = compUnit.getDecls();
         this.funcDefs = compUnit.getFuncDefs();
         this.mainFuncDef = compUnit.getMainFuncDef();

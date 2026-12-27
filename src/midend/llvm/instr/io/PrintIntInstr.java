@@ -13,10 +13,9 @@ public class PrintIntInstr extends IoInstr {
         this.addUseValue(printValue);
     }
 
-    public IrValue getPrintValue() {
-        return useValueList.get(0);
-    }
-
+    /*
+    Part1:生成LLVM
+    */
     public static String getDeclare() {
         return "declare void @put_int(i32)";
     }
@@ -27,11 +26,21 @@ public class PrintIntInstr extends IoInstr {
         return "call void @put_int(i32 " + getPrintValue().getIrName() + ")";
     }
 
+    /*
+    Part2:生成Mips
+     */
     @Override
     public void toMips() {
         loadValueToRegister(getPrintValue(), Register.A0);
 
         new MarsLi(Register.V0, 1);
         new MipsSyscall();
+    }
+
+    /*
+    Part3:基础读取接口
+     */
+    public IrValue getPrintValue() {
+        return useValueList.get(0);
     }
 }

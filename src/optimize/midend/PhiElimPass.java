@@ -69,7 +69,7 @@ public class PhiElimPass {
                 IrBasicBlock placeBlock;
                 if (cfg.getSuccs(pred).size() > 1
                         && !(ssaLiveIn != null && canPlaceCopiesInPred(pred, bb, pairs, cfg, ssaLiveIn))) {
-                    placeBlock = new IrBasicBlock(IrBuilder.nextOptBlockName("phi_split"), function);
+                    placeBlock = new IrBasicBlock(IrBuilder.nextOptBlockName("phi_split"));
                     function.addBasicBlockBefore(bb, placeBlock);
                     CfgAnalysis.redirectTerminator(pred, bb, placeBlock);
                     placeBlock.addInstr(new JumpInstr(bb));

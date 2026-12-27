@@ -13,28 +13,30 @@ public class EqExp extends Node {
         super(SyntaxType.EQ_EXP);
     }
 
+    /*
+    Part1:语法分析部分
+     */
     @Override
     public void parse() {
         this.addNode(new RelExp());
 
         while (getPresentTokenType() == TokenType.EQL ||
                 getPresentTokenType() == TokenType.NEQ) {
-
+            //EqExp
             EqExp left = new EqExp();
             left.components.addAll(this.components);
-
             this.components.clear();
             this.components.add(left);
-
+            //== or !=
             this.addNode(new TokenNode());
+            //RelExp
             this.addNode(new RelExp());
         }
     }
 
-    public DataType getDataType() {
-        return dataType;
-    }
-
+    /*
+    Part2:语义分析部分
+     */
     @Override
     public void visit() {
         super.visit();
@@ -43,25 +45,29 @@ public class EqExp extends Node {
             RelExp operand = (RelExp) components.get(0);
             dataType = operand.getDataType();
             return;
+        } else {
+            EqExp left = (EqExp) components.get(0);
+            TokenNode operator = (TokenNode) components.get(1);
+            RelExp right = (RelExp) components.get(2);
+
+            DataType leftType = left.getDataType();
+            DataType rightType = right.getDataType();
+
+            if (leftType == DataType.ERROR || rightType == DataType.ERROR) {
+                return;
+            }
+
+            if (leftType != rightType) {
+                //e类错误:左右类型不匹配
+                addSemanticError(operator.getLine(), 'e');
+                return;
+            }
+
+            dataType = DataType.INT;
         }
+    }
 
-        EqExp left = (EqExp) components.get(0);
-        TokenNode operator = (TokenNode) components.get(1);
-        RelExp right = (RelExp) components.get(2);
-
-        DataType leftType = left.getDataType();
-        DataType rightType = right.getDataType();
-
-        if (leftType == DataType.ERROR || rightType == DataType.ERROR) {
-            return;
-        }
-
-        if (leftType != rightType) {
-            //e类错误：左右类型不匹配
-            addSemanticError(operator.getLine(), 'e');
-            return;
-        }
-
-        dataType = DataType.INT;
+    public DataType getDataType() {
+        return dataType;
     }
 }

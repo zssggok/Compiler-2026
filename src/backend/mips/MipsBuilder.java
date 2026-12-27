@@ -2,21 +2,28 @@ package backend.mips;
 
 import backend.mips.assembly.MipsAssembly;
 import backend.mips.assembly.MipsType;
+import midend.llvm.instr.AllocateInstr;
+import midend.llvm.instr.Instr;
+import midend.llvm.instr.MoveInstr;
 import midend.llvm.type.IrArrayType;
 import midend.llvm.type.IrBaseType;
 import midend.llvm.type.IrPointerType;
 import midend.llvm.type.IrType;
 import midend.llvm.value.IrValue;
+import midend.llvm.value.IrBasicBlock;
+import midend.llvm.value.IrFunction;
 
 import java.util.HashMap;
 
 public class MipsBuilder {
     //当前正在生成的Mips程序
     private static MipsModule currentModule;
+    private static int internalLabelCount;
     //当前函数被分配到的栈偏移
     private static int stackOffset;
     //IR值到栈偏移的映射
     private static HashMap<IrValue, Integer> stackOffsetMap;
+    private static HashMap<AllocateInstr, Integer> objectOffsets;
 
     /*
     Part1:初始化方法
@@ -24,14 +31,34 @@ public class MipsBuilder {
     //初始化整个程序
     public static void init() {
         currentModule = new MipsModule();
+        internalLabelCount = 0;
         stackOffset = 0;
         stackOffsetMap = new HashMap<>();
     }
 
     //初始化函数的栈
-    public static void enterFunction() {
+    public static void enterFunction(IrFunction function) {
         stackOffset = 0;
         stackOffsetMap = new HashMap<>();
+        objectOffsets = new HashMap<>();
+        function.getParameterList().forEach(MipsBuilder::allocateStackForValue);
+        // Reserve the complete frame before calls or uses in earlier-emitted blocks.
+        for (IrBasicBlock block : function.getBasicBlocks()) {
+            for (Instr instr : block.getInstrList()) {
+                if (instr instanceof AllocateInstr allocation) {
+                    objectOffsets.put(allocation, allocateStackSpace(getTypeSize(allocation.getTargetType())));
+                }
+                if (instr instanceof MoveInstr move) {
+                    allocateStackForValue(move.getDst());
+                } else if (instr.getIrName() != null) {
+                    allocateStackForValue(instr);
+                }
+            }
+        }
+    }
+
+    public static int getObjectOffset(AllocateInstr allocation) {
+        return objectOffsets.get(allocation);
     }
 
     /*
@@ -43,6 +70,10 @@ public class MipsBuilder {
         } else {
             currentModule.addToText(assembly);
         }
+    }
+
+    public static String nextInternalLabel() {
+        return "__mips_internal_" + internalLabelCount++;
     }
 
     /*

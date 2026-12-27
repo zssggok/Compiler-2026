@@ -14,6 +14,7 @@ import midend.symbol.SymbolManager;
 import midend.visit.Visitor;
 import optimize.OptimizeConfig;
 import optimize.Optimizer;
+import optimize.backend.OptMipsGenerator;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -26,27 +27,43 @@ import java.util.Set;
 
 public class Compiler {
     public static void main(String[] args) throws IOException {
-        // 解析可选优化开关参数（无参数时默认开启全部优化，完全兼容评测机）
-        OptimizeConfig.parseArgs(args);
+        //优化开关
+        boolean optimize = OptimizeConfig.ENABLE_OPTIMIZATION;
+        boolean optimizedBackend = OptimizeConfig.ENABLE_OPTIMIZED_BACKEND;
+        if (args.length > 0) {
+            if (args.length != 1)
+                throw new IllegalArgumentException("Expected one compilation mode");
+            switch (args[0]) {
+                case "--no-opt" -> optimize = false;
+                case "--midend-only" -> {
+                    optimize = true;
+                    optimizedBackend = false;
+                }
+                case "--full-opt" -> {
+                    optimize = true;
+                    optimizedBackend = true;
+                }
+                default -> throw new IllegalArgumentException("Unknown compilation mode: " + args[0]);
+            }
+        }
 
+        //指明读取文件
         String source = Files.readString(Path.of("testfile.txt"));
 
+        //词法分析阶段
         ErrorHandler errorHandler = new ErrorHandler();
         Lexer lexer = new Lexer(source, errorHandler);
         ArrayList<Token> tokens = new ArrayList<>();
-
         while (lexer.peekToken() != null) {
             tokens.add(lexer.peekToken());
             lexer.nextToken();
         }
 
+        //语法分析阶段
         Parser parser = new Parser(tokens, errorHandler);
         CompUnit result = parser.parse();
-
         SymbolManager.init(errorHandler);
         result.visit();
-
-        Files.deleteIfExists(Path.of("parser.txt"));
 
         if (errorHandler.isEmpty()) {
             Files.deleteIfExists(Path.of("error.txt"));
@@ -57,25 +74,29 @@ public class Compiler {
             visitor.visit();
             IrModule irModule = IrBuilder.getCurrentModule();
 
-            // 可选导出优化前中间代码（用于作业对比与提交）
+            //可选导出优化前中间代码
             if (OptimizeConfig.DUMP_IR_BEFORE_OPT) {
                 Files.writeString(Path.of("ir_before_opt.txt"), irModule.toString());
             }
 
-            MipsModule mipsModule;
-            if (OptimizeConfig.ENABLE_OPTIMIZATION) {
+            Map<IrFunction, Set<IrValue>> nonNegMap = Map.of();
+            if (optimize) {
                 // 运行中端优化（SSA、标量优化、循环专项优化）
-                Map<IrFunction, Set<IrValue>> nonNegMap = Optimizer.optimizeIr(irModule);
+                nonNegMap = Optimizer.optimizeIr(irModule);
 
                 // 可选导出优化后中间代码（此时保留完整 SSA 形式，最便于阅读学习）
                 if (OptimizeConfig.DUMP_IR_AFTER_OPT) {
                     Files.writeString(Path.of("ir_after_opt.txt"), irModule.toString());
                 }
 
-                // 退出 SSA 并生成优化后的 MIPS（图着色寄存器分配 + 乘除优化 + 窥孔优化）
-                mipsModule = Optimizer.generateOptimizedMips(irModule, nonNegMap);
+                Optimizer.lowerOutOfSsa(irModule);
+            }
+
+            MipsModule mipsModule;
+            if (optimize && optimizedBackend) {
+                mipsModule = OptMipsGenerator.generate(irModule, nonNegMap);
             } else {
-                // 优化关闭：运行原始全栈式 MIPS 生成（用于生成“优化前”对比基线）
+                // 普通后端
                 MipsBuilder.init();
                 irModule.toMips();
                 mipsModule = MipsBuilder.getCurrentModule();

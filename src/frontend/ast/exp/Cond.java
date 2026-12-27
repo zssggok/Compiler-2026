@@ -12,16 +12,18 @@ public class Cond extends Node {
         super(SyntaxType.COND_EXP);
     }
 
+    /*
+    Part1:语法分析部分
+     */
     @Override
     public void parse() {
         //LorExp
         this.addNode(new LOrExp());
     }
 
-    public DataType getDataType() {
-        return dataType;
-    }
-
+    /*
+    Part2:语义分析部分
+     */
     @Override
     public void visit() {
         super.visit();
@@ -33,5 +35,9 @@ public class Cond extends Node {
         } else {
             dataType = DataType.INT;
         }
+    }
+
+    public DataType getDataType() {
+        return dataType;
     }
 }

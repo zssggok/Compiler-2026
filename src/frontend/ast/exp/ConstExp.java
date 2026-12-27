@@ -12,22 +12,28 @@ public class ConstExp extends Node {
         super(SyntaxType.CONST_EXP);
     }
 
+    /*
+    Part1:语法分析部分
+     */
     @Override
     public void parse() {
         //addExp
         this.addNode(new AddExp());
     }
 
-    public DataType getDataType() {
-        return dataType;
-    }
-
+    /*
+    Part2:语义分析部分
+     */
     @Override
     public void visit() {
         super.visit();
 
         AddExp addExp = (AddExp) components.get(0);
         dataType = addExp.getDataType();
+    }
+
+    public DataType getDataType() {
+        return dataType;
     }
 
     public int calculateConstValue() {

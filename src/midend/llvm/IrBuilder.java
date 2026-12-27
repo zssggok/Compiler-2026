@@ -7,7 +7,6 @@ import midend.llvm.type.IrType;
 import midend.llvm.value.IrBasicBlock;
 import midend.llvm.value.IrFunction;
 import midend.llvm.value.IrGlobalValue;
-import midend.llvm.value.IrLoop;
 import midend.llvm.value.IrParameter;
 
 import java.util.ArrayDeque;
@@ -32,16 +31,16 @@ public class IrBuilder {
     //形参量
     private static int parameterCount;
 
-    //优化阶段使用的独立命名计数器（避免与前端生成的名称冲突）
-    private static int optTempCount;
-    private static int optBlockCount;
-
     //用于break和continue判断的栈
     private static final ArrayDeque<IrBasicBlock> breakTargets = new ArrayDeque<>();
     private static final ArrayDeque<IrBasicBlock> continueTargets = new ArrayDeque<>();
 
+    //优化阶段使用的独立命名计数器
+    private static int optTempCount;
+    private static int optBlockCount;
+
     /*
-    Part1：初始化
+    Part1:初始化
      */
     public static void init() {
         currentModule = new IrModule();
@@ -60,22 +59,8 @@ public class IrBuilder {
         continueTargets.clear();
     }
 
-    /**
-     * 为优化 Pass 生成全局唯一的虚拟寄存器名。
-     */
-    public static String nextOptVarName() {
-        return "%ov" + optTempCount++;
-    }
-
-    /**
-     * 为优化 Pass 生成全局唯一的基本块名。
-     */
-    public static String nextOptBlockName(String prefix) {
-        return prefix + "_" + optBlockCount++;
-    }
-
     /*
-    Part2: 获取当前位置
+    Part2:获取当前位置
      */
     public static IrModule getCurrentModule() {
         return currentModule;
@@ -89,21 +74,28 @@ public class IrBuilder {
         return currentBasicBlock;
     }
 
-    public static void setCurrentBasicBlock(IrBasicBlock basicBlock) {
-        currentBasicBlock = basicBlock;
-    }
-
     /*
-    Part3：局部量命名
+    Part3:命名
      */
     public static String getLocalVarName() {
+        //局部变量命名
         return "%v" + localVarCount++;
     }
 
+    //以下方法用于优化
+    public static String nextOptVarName() {
+        return "%ov" + optTempCount++;
+    }
+
+    public static String nextOptBlockName(String prefix) {
+        return prefix + "_" + optBlockCount++;
+    }
+
     /*
-    Part4：创建函数、形参和基本块
+    Part4:新增
      */
     public static IrFunction createFunction(String sourceName, IrType returnType) {
+        //创建新的函数
         String irName = "main".equals(sourceName) ? "@main" : "@f_" + sourceName;
 
         IrFunction function = new IrFunction(irName, returnType);
@@ -124,23 +116,23 @@ public class IrBuilder {
     }
 
     public static IrBasicBlock createBasicBlock() {
-        IrBasicBlock basicBlock = new IrBasicBlock("b" + basicBlockCount++, currentFunction);
+        //创建新的基本块
+        IrBasicBlock basicBlock = new IrBasicBlock("b" + basicBlockCount++);
 
         currentFunction.addBasicBlock(basicBlock);
         return basicBlock;
     }
 
     public static IrParameter createParameter(IrType irType) {
+        //创建新的形参
         IrParameter parameter = new IrParameter(irType, "%p" + parameterCount++);
 
         currentFunction.addParameter(parameter);
         return parameter;
     }
 
-    /*
-    Part5：创建全局对象和字符串
-     */
     public static IrGlobalValue createGlobalValue(IrConstant initialValue) {
+        //创建新的全局变量
         IrGlobalValue globalValue = new IrGlobalValue("@g" + globalVarCount++, initialValue);
 
         currentModule.addGlobalValue(globalValue);
@@ -148,25 +140,31 @@ public class IrBuilder {
     }
 
     public static IrConstantString createStringConstant(String stringValue) {
+        //创建字符串常量
         IrConstantString stringConstant = new IrConstantString("@s" + stringConstantCount++, stringValue);
 
         currentModule.addStringConstant(stringConstant);
         return stringConstant;
     }
 
-    /*
-    Part6：添加指令
-     */
     public static void addInstr(Instr instr) {
+        //加入新的指令
         currentBasicBlock.addInstr(instr);
     }
 
     /*
-    Part7：while 的跳转目标
+    Part5:切换基本块
      */
-    public static void enterLoop(IrLoop loop) {
-        breakTargets.push(loop.getFollowBlock());
-        continueTargets.push(loop.getCondBlock());
+    public static void setCurrentBasicBlock(IrBasicBlock basicBlock) {
+        currentBasicBlock = basicBlock;
+    }
+
+    /*
+    Part6:循环的跳转目标
+     */
+    public static void enterLoop(IrBasicBlock breakTarget, IrBasicBlock continueTarget) {
+        breakTargets.push(breakTarget);
+        continueTargets.push(continueTarget);
     }
 
     public static void leaveLoop() {
@@ -175,7 +173,7 @@ public class IrBuilder {
     }
 
     /*
-    Part8：switch 的跳转目标
+    Part7:switch 的跳转目标
      */
     public static void enterSwitch(IrBasicBlock followBlock) {
         breakTargets.push(followBlock);
@@ -185,6 +183,9 @@ public class IrBuilder {
         breakTargets.pop();
     }
 
+    /*
+    Part8:获取跳转目标
+     */
     public static IrBasicBlock getBreakTarget() {
         return breakTargets.peek();
     }

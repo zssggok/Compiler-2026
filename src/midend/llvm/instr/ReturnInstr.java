@@ -16,10 +16,9 @@ public class ReturnInstr extends Instr {
         }
     }
 
-    public IrValue getReturnValue() {
-        return useValueList.isEmpty() ? null : useValueList.get(0);
-    }
-
+    /*
+    Part1:生成LLVM
+     */
     @Override
     public String toString() {
         IrValue returnValue = getReturnValue();
@@ -31,6 +30,9 @@ public class ReturnInstr extends Instr {
         }
     }
 
+    /*
+    Part2:生成Mips
+     */
     @Override
     public void toMips() {
         IrValue returnValue = getReturnValue();
@@ -40,5 +42,12 @@ public class ReturnInstr extends Instr {
         }
 
         new MipsJump(MipsJump.JumpType.JR, Register.RA);
+    }
+
+    /*
+    Part3:基础读取接口
+     */
+    public IrValue getReturnValue() {
+        return useValueList.isEmpty() ? null : useValueList.get(0);
     }
 }

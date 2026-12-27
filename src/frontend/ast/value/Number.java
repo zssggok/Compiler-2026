@@ -14,6 +14,9 @@ public class Number extends Node {
         super(SyntaxType.NUMBER);
     }
 
+    /*
+    Part1:语法分析部分
+     */
     @Override
     public void parse() {
         if (getPresentTokenType().equals(TokenType.INTCON)) {
@@ -24,10 +27,9 @@ public class Number extends Node {
         }
     }
 
-    public DataType getDataType() {
-        return dataType;
-    }
-
+    /*
+    Part2:语义分析部分
+    */
     @Override
     public void visit() {
         Node child = components.get(0);
@@ -39,33 +41,45 @@ public class Number extends Node {
         }
     }
 
+    public DataType getDataType() {
+        return dataType;
+    }
+
     public int getValue() {
         Node child = components.get(0);
 
         if (child instanceof IntConst) {
-            //如果是int类型
+            //int类型
             IntConst number = (IntConst) child;
             return Integer.parseInt(number.getTokenString());
+        } else {
+            //char类型
+            CharConst character = (CharConst) child;
+            String text = character.getTokenString();
+
+            //普通字符
+            if (text.charAt(1) != '\\') {
+                return text.charAt(1);
+            } else {
+                //转义字符
+                return switch (text.charAt(2)) {
+                    case 'n' -> '\n';
+                    case 't' -> '\t';
+                    case 'r' -> '\r';
+                    case '0' -> '\0';
+                    case '\\' -> '\\';
+                    case '\'' -> '\'';
+                    default -> throw new IllegalStateException("未知字符转义：" + text);
+                };
+            }
         }
-
-        //如果是char类型
-        CharConst character = (CharConst) child;
-        String text = character.getTokenString();
-
-        //普通字符
-        if (text.charAt(1) != '\\') {
-            return text.charAt(1);
-        }
-
-        //转义字符
-        return switch (text.charAt(2)) {
-            case 'n' -> '\n';
-            case 't' -> '\t';
-            case 'r' -> '\r';
-            case '0' -> '\0';
-            case '\\' -> '\\';
-            case '\'' -> '\'';
-            default -> throw new IllegalStateException("未知字符转义：" + text);
-        };
     }
+
+    public Long getValueLong() {
+        if (components.get(0) instanceof IntConst number) {
+            return Long.parseLong(number.getTokenString());
+        }
+        return null;
+    }
+
 }

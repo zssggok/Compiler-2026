@@ -15,10 +15,6 @@ public final class SyntaxCheck {
         return type.equals(TokenType.INTTK) || type.equals(TokenType.CHARTK);
     }
 
-    public static boolean isFuncTypeStart(TokenType type) {
-        return type.equals(TokenType.INTTK) || type.equals(TokenType.CHARTK) || type.equals(TokenType.VOIDTK);
-    }
-
     public static boolean isFuncDefStart(TokenType current, TokenType next) {
         return isFuncTypeStart(current) && next.equals(TokenType.IDENFR);
     }
@@ -43,5 +39,13 @@ public final class SyntaxCheck {
     // 运算符分类
     public static boolean isUnaryOp(TokenType type) {
         return type.equals(TokenType.PLUS) || type.equals(TokenType.MINU) || type.equals(TokenType.NOT);
+    }
+
+    /*
+    Part2:辅助方法
+     */
+    public static boolean isFuncTypeStart(TokenType type) {
+        //函数的类型
+        return type.equals(TokenType.INTTK) || type.equals(TokenType.CHARTK) || type.equals(TokenType.VOIDTK);
     }
 }

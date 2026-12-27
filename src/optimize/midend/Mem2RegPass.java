@@ -23,9 +23,7 @@ public class Mem2RegPass {
         if (blocks.isEmpty())
             return false;
 
-        /*
-         * Part1:筛选可提升的标量 alloca
-         */
+        //筛选可以进行优化的
         List<AllocateInstr> promotable = new ArrayList<>();
         for (IrBasicBlock bb : blocks) {
             for (Instr instr : bb.getInstrList()) {
@@ -37,22 +35,28 @@ public class Mem2RegPass {
             return false;
 
         CfgAnalysis cfg = new CfgAnalysis(function);
+        // Unreachable blocks may remain when CFG simplification is disabled.
+        // The SSA renamer cannot rewrite their uses of an allocation.
+        promotable.removeIf(alloc -> alloc.getUseList().stream()
+                .anyMatch(use -> use.getUser() instanceof Instr instr && !cfg.isReachable(instr.getInBasicBlock())));
+        if (promotable.isEmpty()) return false;
+
         DomAnalysis dom = new DomAnalysis(cfg);
         Map<PhiInstr, AllocateInstr> phiToAlloc = new HashMap<>();
         Set<AllocateInstr> allocSet = new HashSet<>(promotable);
 
-        /*
-         * Part2:按迭代支配边界（IDF）在汇合块插入 Phi
-         */
+        //在汇合块头插入Phi
         for (AllocateInstr alloc : promotable) {
             Set<IrBasicBlock> defBlocks = new LinkedHashSet<>();
             for (IrUse use : alloc.getUseList()) {
+                //找到所有的defBlocks
                 if (use.getUser() instanceof StoreInstr store && store.getPointer() == alloc) {
                     IrBasicBlock bb = store.getInBasicBlock();
                     if (bb != null && cfg.isReachable(bb))
                         defBlocks.add(bb);
                 }
             }
+            //沿着支配边界插入Phi（空壳）
             Set<IrBasicBlock> phiInserted = new HashSet<>();
             ArrayDeque<IrBasicBlock> worklist = new ArrayDeque<>(defBlocks);
             while (!worklist.isEmpty()) {
@@ -69,15 +73,14 @@ public class Mem2RegPass {
             }
         }
 
-        /*
-         * Part3:支配树先序 DFS 重命名并单趟线性删除旧指令
-         */
+        //用栈重命名，随后替换load并填满Phi
         Map<AllocateInstr, Deque<IrValue>> stacks = new HashMap<>();
         for (AllocateInstr alloc : promotable)
             stacks.put(alloc, new ArrayDeque<>());
         Set<Instr> toErase = new LinkedHashSet<>();
         renameDfs(blocks.get(0), cfg, dom, allocSet, phiToAlloc, stacks, toErase);
 
+        //删除旧指令
         Set<Instr> allDead = new HashSet<>(toErase);
         allDead.addAll(promotable);
         for (IrBasicBlock bb : blocks) {
@@ -99,10 +102,13 @@ public class Mem2RegPass {
     }
 
     private static boolean isPromotable(AllocateInstr alloc) {
-        // 筛选可以提升的alloca
+        //筛选可以转化为SSA的变量
         IrType t = alloc.getTargetType();
-        if (t != IrBaseType.INT32 && t != IrBaseType.INT8 && t != IrBaseType.INT1)
+        if (t != IrBaseType.INT32 && t != IrBaseType.INT8 && t != IrBaseType.INT1) {
+            //检查类型是否合格（只能是INT32、INT8、INT1）
             return false;
+        }
+            
         for (IrUse use : alloc.getUseList()) {
             IrUser user = use.getUser();
             if (user instanceof LoadInstr load) {

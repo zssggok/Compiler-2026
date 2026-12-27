@@ -10,11 +10,12 @@ import midend.llvm.value.IrFunction;
 import midend.llvm.value.IrParameter;
 import midend.llvm.value.IrValue;
 import optimize.OptUtil;
+import optimize.OptimizeConfig;
 import optimize.analysis.LoopAnalysis;
 
 import java.util.*;
 
-//函数内联（含普通非递归内联与极小型单自递归函数的 2 轮受控自展开）
+//函数内联与小型自递归展开
 public class FunctionInlinePass {
 
     private static final int MAX_CALLEE_SIZE_NORMAL = 85;
@@ -28,7 +29,7 @@ public class FunctionInlinePass {
         /*
         Part1:多轮非递归函数内联（最多 6 轮）
          */
-        for (int round = 0; round < 6; round++) {
+        for (int round = 0; OptimizeConfig.ENABLE_FUNC_INLINE && round < 6; round++) {
             Map<IrFunction, Set<IrFunction>> callGraph = buildCallGraph(module);
             Set<IrFunction> recursiveFuncs = findRecursiveFunctions(module, callGraph);
             Map<IrFunction, Integer> callSiteCounts = countCallSites(module);
@@ -37,8 +38,11 @@ public class FunctionInlinePass {
             boolean roundChanged = false;
             for (IrFunction caller : new ArrayList<>(module.getFunctions())) {
                 int callerSize = funcSizes.getOrDefault(caller, 0);
-                if (callerSize >= MAX_CALLER_SIZE) continue;
-
+                if (callerSize >= MAX_CALLER_SIZE) {
+                    //指令数小于1400才内联，避免指令数量爆炸
+                    continue;
+                }
+                    
                 LoopAnalysis loopAnalysis = new LoopAnalysis(caller);
                 List<CallInstr> candidates = new ArrayList<>();
                 for (IrBasicBlock bb : caller.getBasicBlocks()) {
@@ -65,9 +69,9 @@ public class FunctionInlinePass {
         }
 
         /*
-        Part2:极小型单自递归函数 2 轮受控自展开（等效 4x 展开，大幅削减递归栈帧开销）
+        Part2:极小型单自递归函数 2 轮受控自展开
          */
-        anyChanged |= unrollTinySelfRecursiveFunctions(module);
+        if (OptimizeConfig.ENABLE_RECURSIVE_INLINE) anyChanged |= unrollTinySelfRecursiveFunctions(module);
         return anyChanged;
     }
 
@@ -100,7 +104,7 @@ public class FunctionInlinePass {
                 }
                 if (callCount == 1 && targetCall != null && countInstructions(func) <= 70) {
                     inlineCallSite(func, targetCall, func);
-                    SimplifyCfgPass.runOnFunction(func);
+                    if (OptimizeConfig.ENABLE_SIMPLIFY_CFG) SimplifyCfgPass.runOnFunction(func);
                     anyChanged = true;
                 } else {
                     break;
@@ -110,27 +114,40 @@ public class FunctionInlinePass {
         return anyChanged;
     }
 
-    private static boolean shouldInline(IrFunction caller, IrFunction callee, int loopDepth,
-                                        Set<IrFunction> recursiveFuncs, Map<IrFunction, Integer> callSiteCounts,
-                                        Map<IrFunction, Integer> funcSizes, int callerSize) {
+    private static boolean shouldInline(IrFunction caller, IrFunction callee, int loopDepth, Set<IrFunction> recursiveFuncs, Map<IrFunction, Integer> callSiteCounts, Map<IrFunction, Integer> funcSizes, int callerSize) {
         if (callee == caller || callee.isMainFunction() || recursiveFuncs.contains(callee)
-                || callee.getBasicBlocks().isEmpty()) return false;
+                || callee.getBasicBlocks().isEmpty()) {
+            //不能是子调用、main、递归函数或者空函数
+            return false;
+        }
+
         int calleeSize = funcSizes.getOrDefault(callee, 0);
-        if (callerSize + calleeSize > MAX_CALLER_SIZE) return false;
-        if (callSiteCounts.getOrDefault(callee, 0) == 1 && calleeSize <= MAX_CALLEE_SIZE_SINGLE_CALL) return true;
-        if (loopDepth > 0 && calleeSize <= MAX_CALLEE_SIZE_IN_LOOP) return true;
+
+        if (callerSize + calleeSize > MAX_CALLER_SIZE) {
+            //如果内联之后超过了1400，就不进行内联
+            return false;
+        }
+        
+        if (callSiteCounts.getOrDefault(callee, 0) == 1 && calleeSize <= MAX_CALLEE_SIZE_SINGLE_CALL) {
+            //在整个程序中只调用一次
+            return true;
+        }
+
+        if (loopDepth > 0 && calleeSize <= MAX_CALLEE_SIZE_IN_LOOP) {
+            //在循环内且小于160
+            return true;
+        }
+
         return calleeSize <= MAX_CALLEE_SIZE_NORMAL;
     }
 
-    /*
-    Part3:单个调用点 IR 级内联替换（兼容 caller == callee 的自内联）
-     */
+    //单个调用点内联替换
     private static void inlineCallSite(IrFunction caller, CallInstr call, IrFunction callee) {
         IrBasicBlock callBlock = call.getInBasicBlock();
         int callIdx = callBlock.getInstrList().indexOf(call);
         if (callIdx < 0) return;
 
-        //先对 callee 基本块、指令和 Phi 来路拍快照，防止自内联拆块时污染克隆源
+        //先保存快照，避免污染
         List<IrBasicBlock> calleeBlocks = new ArrayList<>(callee.getBasicBlocks());
         List<List<Instr>> calleeInstrSnapshots = new ArrayList<>(calleeBlocks.size());
         Map<PhiInstr, List<IrValue>> phiValSnaps = new HashMap<>();
@@ -149,8 +166,8 @@ public class FunctionInlinePass {
             }
         }
 
-        //1. 拆分 callBlock 为 callBlock + afterBlock，并更新原后继 Phi
-        IrBasicBlock afterBlock = new IrBasicBlock(IrBuilder.nextOptBlockName("inl_after"), caller);
+        //拆分 callBlock 为 callBlock + afterBlock
+        IrBasicBlock afterBlock = new IrBasicBlock(IrBuilder.nextOptBlockName("inl_after"));
         caller.addBasicBlockAfter(callBlock, afterBlock);
         List<IrBasicBlock> oldSuccs = getTerminatorTargets(callBlock.getTerminator());
 
@@ -166,7 +183,7 @@ public class FunctionInlinePass {
             }
         }
 
-        //2. 建立形参->实参、旧块->新块映射
+        //建立形参->实参、旧块->新块映射的对照表
         Map<IrValue, IrValue> valueMap = new HashMap<>();
         List<IrParameter> formalParams = callee.getParameterList();
         List<IrValue> actualArgs = call.getParamList();
@@ -175,14 +192,14 @@ public class FunctionInlinePass {
         List<IrBasicBlock> clonedBlocks = new ArrayList<>(calleeBlocks.size());
         IrBasicBlock anchor = callBlock;
         for (IrBasicBlock oldBB : calleeBlocks) {
-            IrBasicBlock newBB = new IrBasicBlock(IrBuilder.nextOptBlockName("inl"), caller);
+            IrBasicBlock newBB = new IrBasicBlock(IrBuilder.nextOptBlockName("inl"));
             caller.addBasicBlockAfter(anchor, newBB);
             anchor = newBB;
             valueMap.put(oldBB, newBB);
             clonedBlocks.add(newBB);
         }
 
-        //3. 第一遍克隆：先建 Phi 空壳并提升 alloca 到 caller 入口，登记尚未映射的前向引用
+        //逐条克隆指令
         Set<IrValue> calleeInternalDefs = new HashSet<>(calleeBlocks);
         for (List<Instr> snap : calleeInstrSnapshots) calleeInternalDefs.addAll(snap);
         List<PhiInstr> oldPhis = new ArrayList<>(), newPhis = new ArrayList<>();
@@ -229,7 +246,7 @@ public class FunctionInlinePass {
             }
         }
 
-        //4. 第二遍修复 Phi incoming 与登记的前向引用（绝不二次重映射实参）
+        //填补Phi和pending
         for (int i = 0; i < oldPhis.size(); i++) {
             List<IrValue> snapVals = phiValSnaps.get(oldPhis.get(i));
             List<IrBasicBlock> snapBlks = phiBlkSnaps.get(oldPhis.get(i));
@@ -243,7 +260,7 @@ public class FunctionInlinePass {
             if (mapped != null) pendingInstrs.get(i).setOperand(pendingIdx.get(i), mapped);
         }
 
-        //5. 替换返回值并将原 call 改为跳向内联入口块
+        //替换返回值并将原 call 改为跳向内联入口块
         if (call.getIrType() != IrBaseType.VOID) {
             if (returnValues.size() == 1) {
                 call.replaceAllUsesWith(OptUtil.mapVal(returnValues.get(0), valueMap));
@@ -271,6 +288,7 @@ public class FunctionInlinePass {
     }
 
     private static Map<IrFunction, Set<IrFunction>> buildCallGraph(IrModule module) {
+        //搭建调用-被调用关系图
         Map<IrFunction, Set<IrFunction>> graph = new HashMap<>();
         for (IrFunction f : module.getFunctions()) {
             Set<IrFunction> callees = new HashSet<>();
@@ -285,6 +303,7 @@ public class FunctionInlinePass {
     }
 
     private static Set<IrFunction> findRecursiveFunctions(IrModule module, Map<IrFunction, Set<IrFunction>> graph) {
+        //对某个函数做DFS，判断是否存在回路
         Set<IrFunction> recursive = new HashSet<>();
         for (IrFunction start : module.getFunctions()) {
             Set<IrFunction> visited = new HashSet<>();
@@ -299,6 +318,7 @@ public class FunctionInlinePass {
     }
 
     private static Map<IrFunction, Integer> countCallSites(IrModule module) {
+        //遍历全程序所有Call，统计每个函数一共被调用几次
         Map<IrFunction, Integer> counts = new HashMap<>();
         for (IrFunction f : module.getFunctions()) {
             for (IrBasicBlock bb : f.getBasicBlocks()) {
@@ -311,12 +331,14 @@ public class FunctionInlinePass {
     }
 
     private static Map<IrFunction, Integer> computeFuncSizes(IrModule module) {
+        //形成函数-指令数的对应表
         Map<IrFunction, Integer> sizes = new HashMap<>();
         for (IrFunction f : module.getFunctions()) sizes.put(f, countInstructions(f));
         return sizes;
     }
 
     private static int countInstructions(IrFunction f) {
+        //算出f的指令数
         int total = 0;
         for (IrBasicBlock bb : f.getBasicBlocks()) total += bb.getInstrList().size();
         return total;

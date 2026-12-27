@@ -13,6 +13,9 @@ public class FuncRealParamS extends Node {
         super(SyntaxType.FUNC_REAL_PARAM_S);
     }
 
+    /*
+    Part1:语法分析部分
+     */
     public void parse() {
         //exp
         this.addNode(new Exp());
@@ -24,19 +27,15 @@ public class FuncRealParamS extends Node {
         }
     }
 
-    public int getParamCount() {
-        int count = 0;
-
-        for (Node child : components) {
-            if (child instanceof Exp) {
-                count++;
-            }
-        }
-
-        return count;
+    /*
+    Part2:语义分析部分
+     */
+    public void visit() {
+        super.visit();
     }
 
     public ArrayList<Exp> getActualParams() {
+        //用于读取实参
         ArrayList<Exp> params = new ArrayList<>();
 
         for (Node child : components) {

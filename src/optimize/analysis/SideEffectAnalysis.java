@@ -3,6 +3,7 @@ package optimize.analysis;
 import midend.llvm.IrModule;
 import midend.llvm.constant.IrConstantInt;
 import midend.llvm.instr.*;
+import midend.llvm.instr.io.GetStringInstr;
 import midend.llvm.instr.io.IoInstr;
 import midend.llvm.type.IrPointerType;
 import midend.llvm.value.*;
@@ -28,6 +29,7 @@ public class SideEffectAnalysis {
 
     private final Map<IrFunction, FuncSummary> summaries = new HashMap<>();
     private final Set<AllocateInstr> escapedAllocas = new HashSet<>();
+    private Set<IrFunction> removableCalls;
 
     public SideEffectAnalysis(IrModule module) { analyze(module); }
 
@@ -42,6 +44,9 @@ public class SideEffectAnalysis {
                 for (Instr instr : bb.getInstrList()) {
                     if (instr instanceof IoInstr) {
                         sum.doesIo = true;
+                        if (instr instanceof GetStringInstr readString) {
+                            recordMemAccess(sum, getBaseObject(readString.getBuffer()), true);
+                        }
                     } else if (instr instanceof StoreInstr store) {
                         recordMemAccess(sum, getBaseObject(store.getPointer()), true);
                         if (getBaseObject(store.getValue()) instanceof AllocateInstr alloc) escapedAllocas.add(alloc);
@@ -114,6 +119,64 @@ public class SideEffectAnalysis {
     public boolean isStrictlyPure(IrFunction func) { return getSummary(func).isStrictlyPure(); }
     public boolean isReadOnly(IrFunction func) { return getSummary(func).isReadOnly(); }
 
+    public boolean canDiscardCall(IrFunction function) {
+        FuncSummary summary = summaries.get(function);
+        if (summary == null || !summary.isReadOnly()) return false;
+        if (removableCalls == null) removableCalls = findReturningReadOnlyFunctions();
+        return removableCalls.contains(function);
+    }
+
+    private Set<IrFunction> findReturningReadOnlyFunctions() {
+        Map<IrFunction, Integer> unresolved = new HashMap<>();
+        Map<IrFunction, List<IrFunction>> callers = new HashMap<>();
+        Deque<IrFunction> ready = new ArrayDeque<>();
+        for (IrFunction function : summaries.keySet()) {
+            if (!isReadOnly(function)) continue;
+            Set<IrFunction> callees = collectCalleesOfAcyclicFunction(function);
+            if (callees == null) continue;
+            unresolved.put(function, callees.size());
+            for (IrFunction callee : callees) {
+                callers.computeIfAbsent(callee, key -> new ArrayList<>()).add(function);
+            }
+            if (callees.isEmpty()) ready.addLast(function);
+        }
+
+        Set<IrFunction> proven = new HashSet<>();
+        // Recursion and calls to unproven functions leave unresolved dependencies.
+        while (!ready.isEmpty()) {
+            IrFunction function = ready.removeFirst();
+            proven.add(function);
+            for (IrFunction caller : callers.getOrDefault(function, List.of())) {
+                if (unresolved.merge(caller, -1, Integer::sum) == 0) ready.addLast(caller);
+            }
+        }
+        return proven;
+    }
+
+    private static Set<IrFunction> collectCalleesOfAcyclicFunction(IrFunction function) {
+        if (function.getBasicBlocks().isEmpty() || function.getBasicBlocks().size() > 2048) return null;
+        CfgAnalysis cfg = new CfgAnalysis(function);
+        Set<IrBasicBlock> visited = new HashSet<>();
+        Set<IrFunction> callees = new HashSet<>();
+        for (IrBasicBlock block : cfg.getRpoBlocks()) {
+            List<IrBasicBlock> successors = cfg.getSuccs(block);
+            Instr terminator = block.getTerminator();
+            if (successors.isEmpty() && !(terminator instanceof ReturnInstr)) return null;
+            if (terminator instanceof BranchInstr branch && successors.size() == 1
+                    && branch.getTrueBlock() != branch.getFalseBlock()) return null;
+
+            // Reverse postorder is topological exactly when all edges go forward.
+            visited.add(block);
+            for (IrBasicBlock successor : successors) {
+                if (visited.contains(successor)) return null;
+            }
+            for (Instr instr : block.getInstrList()) {
+                if (instr instanceof CallInstr call) callees.add(call.getTargetFunction());
+            }
+        }
+        return callees;
+    }
+
     /*
     Part3:指针基址追溯与别名判定
      */
@@ -182,7 +245,9 @@ public class SideEffectAnalysis {
             if (sum.writtenGlobals.contains(gv)) return true;
             if (sum.writesPtrParam) {
                 for (IrValue arg : call.getParamList()) {
-                    if (mayAlias(arg, ptr)) return true;
+                    // The callee can write any element reachable through its array parameter.
+                    if (arg.getIrType() instanceof IrPointerType
+                            && mayAlias(getBaseObject(arg), base)) return true;
                 }
             }
             return false;

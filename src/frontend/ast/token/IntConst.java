@@ -13,13 +13,8 @@ public class IntConst extends Node {
 
     @Override
     public void parse() {
-        this.token = getPresentToken();
+        this.token = peek(0);
         readToken();
-    }
-
-    @Override
-    public String toString() {
-        return token.getType() + " " + token.getOrigin();
     }
 
     public Token getToken() {
@@ -33,4 +28,10 @@ public class IntConst extends Node {
     public int getLine() {
         return token.getLine();
     }
+
+    @Override
+    public String toString() {
+        return token.getType() + " " + token.getOrigin();
+    }
+
 }

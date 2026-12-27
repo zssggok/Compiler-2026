@@ -20,14 +20,9 @@ public class IrConstantArray extends IrConstant {
         this.initialValues = new ArrayList<>(initialValues);
     }
 
-    public int getArraySize() {
-        return arraySize;
-    }
-
-    public ArrayList<IrConstant> getInitialValues() {
-        return initialValues;
-    }
-
+    /*
+    Part1:生成LLVM
+     */
     @Override
     public String toString() {
         StringJoiner values = new StringJoiner(", ", "[", "]");
@@ -39,6 +34,9 @@ public class IrConstantArray extends IrConstant {
         return irType + " " + values;
     }
 
+    /*
+    Part2:生成data段的申明
+     */
     @Override
     public void mipsDeclare(String label) {
         IrArrayType arrayType = (IrArrayType) irType;
@@ -72,5 +70,16 @@ public class IrConstantArray extends IrConstant {
         } else {
             throw new IllegalArgumentException("不支持的数组元素类型：" + elementType);
         }
+    }
+
+    /*
+    Part3:基础读取接口
+     */
+    public int getArraySize() {
+        return arraySize;
+    }
+
+    public ArrayList<IrConstant> getInitialValues() {
+        return initialValues;
     }
 }

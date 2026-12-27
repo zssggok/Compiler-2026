@@ -12,10 +12,9 @@ public class TruncInstr extends Instr {
         this.addUseValue(originValue);
     }
 
-    public IrValue getOriginValue() {
-        return useValueList.get(0);
-    }
-
+    /*
+    Part1:生成LLVM
+     */
     @Override
     public String toString() {
         IrValue originValue = getOriginValue();
@@ -23,6 +22,9 @@ public class TruncInstr extends Instr {
         return irName + " = trunc " + originValue.getIrType() + " " + originValue.getIrName() + " to " + irType;
     }
 
+    /*
+    Part2:生成Mips
+     */
     @Override
     public void toMips() {
         //原始整数
@@ -33,5 +35,12 @@ public class TruncInstr extends Instr {
 
         //截断后的结果
         saveRegisterResult(this, Register.T0);
+    }
+
+    /*
+    Part3:基础读取接口
+     */
+    public IrValue getOriginValue() {
+        return useValueList.get(0);
     }
 }
