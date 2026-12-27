@@ -6,9 +6,14 @@ public final class SyntaxCheck {
     private SyntaxCheck() {}
 
     public static boolean isExpStart(TokenType type) {
-        return type.equals(TokenType.IDENFR) || type.equals(TokenType.INTCON) ||
-                type.equals(TokenType.CHARCON) || type.equals(TokenType.PLUS) ||
-                type.equals(TokenType.MINU) || type.equals(TokenType.LPARENT);
+        // 保留 Exp 入口原有的规则：! 由条件表达式的解析入口处理。
+        return type != TokenType.NOT && isUnaryStart(type);
+    }
+
+    private static boolean isUnaryStart(TokenType type) {
+        return type == TokenType.IDENFR || type == TokenType.INTCON ||
+                type == TokenType.CHARCON || type == TokenType.LPARENT ||
+                isUnaryOp(type);
     }
 
     public static boolean isBTypeStart(TokenType type) {
@@ -46,6 +51,6 @@ public final class SyntaxCheck {
      */
     public static boolean isFuncTypeStart(TokenType type) {
         //函数的类型
-        return type.equals(TokenType.INTTK) || type.equals(TokenType.CHARTK) || type.equals(TokenType.VOIDTK);
+        return isBTypeStart(type) || type == TokenType.VOIDTK;
     }
 }
