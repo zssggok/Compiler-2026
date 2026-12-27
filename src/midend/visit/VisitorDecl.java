@@ -14,13 +14,8 @@ import midend.llvm.constant.IrConstant;
 import midend.llvm.constant.IrConstantArray;
 import midend.llvm.constant.IrConstantChar;
 import midend.llvm.constant.IrConstantInt;
-import midend.llvm.instr.AllocateInstr;
-import midend.llvm.instr.GepInstr;
-import midend.llvm.instr.StoreInstr;
 import midend.llvm.type.IrArrayType;
-import midend.llvm.type.IrBaseType;
 import midend.llvm.type.IrType;
-import midend.llvm.value.IrGlobalValue;
 import midend.llvm.value.IrValue;
 import midend.symbol.ValueSymbol;
 
@@ -69,7 +64,7 @@ public class VisitorDecl {
 
             if (!symbol.isArray()) {
                 //标量
-                storeValue(initialValue, address);
+                IrBuilder.store(address, initialValue);
             } else {
                 //数组：将保存好的初值逐元素写入
                 IrConstantArray array = (IrConstantArray) initialValue;
@@ -118,7 +113,7 @@ public class VisitorDecl {
                     initializeLocalArray(symbol, address, initVal);
                 } else {
                     //标量
-                   initializeLocalScaler(initVal, address);
+                    initializeLocalScalar(initVal, address);
                 }
             }
         }
@@ -181,53 +176,25 @@ public class VisitorDecl {
         }
     }
 
-    private static void initializeLocalScaler(InitVal initVal, IrValue address) {
+    private static void initializeLocalScalar(InitVal initVal, IrValue address) {
         Exp initExp = (Exp) initVal.getComponents().get(0);
         IrValue initialValue = VisitorExp.visitExp(initExp);
-        storeValue(initialValue, address);
+        IrBuilder.store(address, initialValue);
     }
 
-    /*
-    Part4:指令构造方法
-     */
     private static void createGlobalStorage(ValueSymbol symbol, IrConstant initialValue) {
-        //global声明指令：声明一个global量
-        IrGlobalValue globalValue = IrBuilder.createGlobalValue(initialValue);
-        symbol.setIrValue(globalValue);
+        symbol.setIrValue(IrBuilder.createGlobalValue(initialValue));
     }
 
     private static IrValue createLocalStorage(ValueSymbol symbol) {
-        //local声明指令：声明一个local量
-        AllocateInstr address = new AllocateInstr(IrBuilder.getLocalVarName(), getObjectType(symbol));
-
-        IrBuilder.addInstr(address);
+        IrValue address = IrBuilder.local(getObjectType(symbol));
         symbol.setIrValue(address);
-
         return address;
     }
 
-    private static void storeValue(IrValue value, IrValue address) {
-        //store指令：给目标address一个值
-        StoreInstr store = new StoreInstr(value, address);
-        IrBuilder.addInstr(store);
-    }
-
     private static void storeArrayElement(IrValue arrayAddress, int index, IrValue value) {
-        //store指令：给数组的成员进行赋值
-        IrValue elementAddress = getElementAddress(arrayAddress, index);
-        storeValue(value, elementAddress);
+        IrBuilder.store(IrBuilder.elementAddress(arrayAddress, index), value);
     }
-
-    private static IrValue getElementAddress(IrValue arrayAddress, int index) {
-        //gep指令：计算数组成员的地址
-        GepInstr gep = new GepInstr(IrBuilder.getLocalVarName(), arrayAddress, new IrConstantInt(index));
-        IrBuilder.addInstr(gep);
-        return gep;
-    }
-
-    /*
-    Part5:其它辅助方法
-     */
 
     private static IrType getScalarType(ValueSymbol symbol) {
         //获取标量类型

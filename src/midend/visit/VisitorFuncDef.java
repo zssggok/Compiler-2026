@@ -3,15 +3,11 @@ package midend.visit;
 import frontend.ast.func.FuncDef;
 import frontend.ast.func.MainFuncDef;
 import midend.llvm.IrBuilder;
-import midend.llvm.instr.AllocateInstr;
-import midend.llvm.instr.ReturnInstr;
-import midend.llvm.instr.StoreInstr;
 import midend.llvm.type.IrBaseType;
 import midend.llvm.type.IrPointerType;
 import midend.llvm.type.IrType;
 import midend.llvm.value.IrFunction;
 import midend.llvm.value.IrParameter;
-import midend.llvm.value.IrValue;
 import midend.symbol.FuncSymbol;
 import midend.symbol.ValueSymbol;
 
@@ -39,8 +35,8 @@ public class VisitorFuncDef {
         VisitorBlock.visitBlock(funcDef.getBlock());
 
         // void 函数允许没有显式 return
-        if (returnType == IrBaseType.VOID && !VisitorBlock.isCurrentBlockTerminated()) {
-            IrBuilder.addInstr(new ReturnInstr(null));
+        if (returnType == IrBaseType.VOID && !IrBuilder.isCurrentBlockTerminated()) {
+            IrBuilder.returnValue(null);
         }
     }
 
@@ -55,8 +51,7 @@ public class VisitorFuncDef {
             symbol.setIrValue(parameter);
         } else {
             // 标量按值传递，复制到局部存储中
-            IrValue address = createLocalStorage(symbol, baseType);
-            storeValue(parameter, address);
+            symbol.setIrValue(IrBuilder.local(baseType, parameter));
         }
     }
 
@@ -67,24 +62,4 @@ public class VisitorFuncDef {
         IrBuilder.createFunction("main", IrBaseType.INT32);
         VisitorBlock.visitBlock(mainFuncDef.getBlock());
     }
-
-    /*
-    Part3:指令生成方法
-     */
-    private static IrValue createLocalStorage(ValueSymbol symbol, IrType type) {
-        //local声明指令：声明一个local量
-        AllocateInstr address = new AllocateInstr(IrBuilder.getLocalVarName(), type);
-
-        IrBuilder.addInstr(address);
-        symbol.setIrValue(address);
-
-        return address;
-    }
-
-    private static void storeValue(IrValue value, IrValue address) {
-        //store指令：给目标address一个值
-        StoreInstr store = new StoreInstr(value, address);
-        IrBuilder.addInstr(store);
-    }
-
 }

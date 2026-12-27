@@ -1,25 +1,14 @@
 package midend.visit;
 
-import frontend.ast.exp.Cond;
 import frontend.ast.exp.Exp;
 import frontend.ast.stmt.CaseStmt;
 import frontend.ast.stmt.Stmt;
 import frontend.ast.token.StringConst;
 import midend.llvm.IrBuilder;
-import midend.llvm.constant.IrConstantInt;
-import midend.llvm.constant.IrConstantString;
-import midend.llvm.instr.*;
-import midend.llvm.instr.io.PrintCharInstr;
-import midend.llvm.instr.io.PrintIntInstr;
-import midend.llvm.instr.io.PrintStringInstr;
-import midend.llvm.type.IrBaseType;
-import midend.llvm.type.IrType;
-import midend.llvm.value.IrBasicBlock;
 import midend.llvm.value.IrValue;
 import frontend.ast.value.Number;
 
 import java.util.ArrayList;
-import java.util.List;
 
 public class VisitorStmt {
     public static void visitStmt(Stmt stmt) {
@@ -40,18 +29,8 @@ public class VisitorStmt {
 
     //处理return类型的语句
     private static void visitReturnStmt(Stmt stmt) {
-        //获取AST树中的ReturnExp结构
         Exp exp = stmt.getReturnExp();
-
-        //得到当前返回值的IrValue
-        IrValue returnValue = null;
-        if (exp != null) {
-            returnValue = VisitorExp.visitExp(exp);
-        }
-
-        //再生成返回指令
-        ReturnInstr returnInstr = new ReturnInstr(returnValue);
-        IrBuilder.addInstr(returnInstr);
+        IrBuilder.returnValue(exp == null ? null : VisitorExp.visitExp(exp));
     }
 
     //处理block类型语句
@@ -71,15 +50,9 @@ public class VisitorStmt {
 
     //处理赋值类型语句
     private static void visitAssignStmt(Stmt stmt) {
-        //获取左侧地址
         IrValue address = VisitorLVal.visitLValForAssign(stmt.getAssignLVal());
-
-        //计算右侧表达式
         IrValue value = VisitorExp.visitExp(stmt.getAssignExp());
-
-        //写入左侧地址
-        StoreInstr store = new StoreInstr(value, address);
-        IrBuilder.addInstr(store);
+        IrBuilder.store(address, value);
     }
 
     //处理print类型语句
@@ -109,9 +82,9 @@ public class VisitorStmt {
                 IrValue argument = arguments.get(argumentIndex++);
 
                 switch (specifier) {
-                    case 'd' -> IrBuilder.addInstr(new PrintIntInstr(argument));
-                    case 'c' -> IrBuilder.addInstr(new PrintCharInstr(argument));
-                    case 's' -> IrBuilder.addInstr(new PrintStringInstr(argument));
+                    case 'd' -> IrBuilder.printInt(argument);
+                    case 'c' -> IrBuilder.printChar(argument);
+                    case 's' -> IrBuilder.printString(argument);
                     default -> throw new IllegalStateException("非法的格式占位符：%" + specifier);
                 }
             } else if (ch == '\\') {
@@ -126,157 +99,75 @@ public class VisitorStmt {
 
     private static void printConstantText(StringBuilder text) {
         if (text.length() != 0) {
-            IrConstantString string = IrBuilder.createStringConstant(text.toString());
-
-            //put_string 接收 i8*，因此先取首元素地址
-            GepInstr address = new GepInstr(IrBuilder.getLocalVarName(), string, new IrConstantInt(0));
-            IrBuilder.addInstr(address);
-            IrBuilder.addInstr(new PrintStringInstr(address));
+            IrBuilder.printText(text.toString());
         }
     }
 
-    //处理if类型语句
     private static void visitIfStmt(Stmt stmt) {
-        Cond cond = stmt.getCondition();
-        Stmt thenStmt = stmt.getBodyStmt();
         Stmt elseStmt = stmt.getElseStmt();
-
-        IrBasicBlock thenBlock = IrBuilder.createBasicBlock();
-        IrBasicBlock followBlock = IrBuilder.createBasicBlock();
-        IrBasicBlock elseBlock = (elseStmt == null) ? followBlock : IrBuilder.createBasicBlock();
-
-        // 条件生成器负责生成条件跳转
-        VisitorExp.visitCond(cond, thenBlock, elseBlock);
-
-        // then 分支
-        IrBuilder.setCurrentBasicBlock(thenBlock);
-        visitStmt(thenStmt);
-        jumpIfNotTerminated(followBlock);
-
-        // else 分支
-        if (elseStmt != null) {
-            IrBuilder.setCurrentBasicBlock(elseBlock);
-            visitStmt(elseStmt);
-            jumpIfNotTerminated(followBlock);
-        }
-
-        // 后续指令从汇合块开始生成
-        IrBuilder.setCurrentBasicBlock(followBlock);
+        IrBuilder.ifElse(VisitorExp.condition(stmt.getCondition()),
+                () -> visitStmt(stmt.getBodyStmt()),
+                elseStmt == null ? null : () -> visitStmt(elseStmt));
     }
 
-    //处理while类型语句
     private static void visitWhileStmt(Stmt stmt) {
-        Cond cond = stmt.getCondition();
-        Stmt bodyStmt = stmt.getBodyStmt();
+        IrBuilder.whileLoop(VisitorExp.condition(stmt.getCondition()), () -> visitStmt(stmt.getBodyStmt()));
 
-        IrBasicBlock condBlock = IrBuilder.createBasicBlock();
-        IrBasicBlock bodyBlock = IrBuilder.createBasicBlock();
-        IrBasicBlock followBlock = IrBuilder.createBasicBlock();
-
-        //从当前路径进入条件块
-        jumpIfNotTerminated(condBlock);
-
-        // 记录本层循环的 break、continue 目标
-        IrBuilder.enterLoop(followBlock, condBlock);
-
-        //条件成立进入循环体，否则离开循环
-        IrBuilder.setCurrentBasicBlock(condBlock);
-        VisitorExp.visitCond(cond, bodyBlock, followBlock);
-
-        //生成循环体
-        IrBuilder.setCurrentBasicBlock(bodyBlock);
-        visitStmt(bodyStmt);
-
-        // 循环体正常执行结束，重新判断条件
-        jumpIfNotTerminated(condBlock);
-
-        // 恢复外层循环的跳转目标
-        IrBuilder.leaveLoop();
-        IrBuilder.setCurrentBasicBlock(followBlock);
+        /*
+         * 手动生成 while 的模板。使用时用下面的源码替换上面的 whileLoop 调用，
+         * 并导入 midend.llvm.value.IrBasicBlock
+         *
+         * // 建立条件块、循环体块和退出块，从当前块进入条件块
+         * IrBasicBlock condBlock = IrBuilder.createBasicBlock();
+         * IrBasicBlock bodyBlock = IrBuilder.createBasicBlock();
+         * IrBasicBlock exitBlock = IrBuilder.createBasicBlock();
+         * IrBuilder.jumpIfOpen(condBlock);
+         *
+         * // break 去退出块，continue 回到条件块
+         * IrBuilder.enterLoop(exitBlock, condBlock);
+         *
+         * // 条件成立进入循环体，否则退出
+         * IrBuilder.setCurrentBasicBlock(condBlock);
+         * VisitorExp.condition(stmt.getCondition()).emit(bodyBlock, exitBlock);
+         *
+         * // 将解析出来的循环体转换到 bodyBlock 中
+         * IrBuilder.setCurrentBasicBlock(bodyBlock);
+         * visitStmt(stmt.getBodyStmt());
+         *
+         * // 循环体正常执行完时回到条件块。
+         * IrBuilder.jumpIfOpen(condBlock);
+         *
+         * IrBuilder.leaveLoop();
+         * // 循环后的语句从退出块继续生成。
+         * IrBuilder.setCurrentBasicBlock(exitBlock);
+         */
     }
 
-    //处理break类型语句
     private static void visitBreakStmt() {
-        IrBuilder.addInstr(new JumpInstr(IrBuilder.getBreakTarget()));
+        IrBuilder.breakLoopOrSwitch();
     }
 
-    //处理continue类型语句
     private static void visitContinueStmt() {
-        IrBuilder.addInstr(new JumpInstr(IrBuilder.getContinueTarget()));
+        IrBuilder.continueLoop();
     }
 
     private static void visitSwitchStmt(Stmt stmt) {
-        IrValue switchValue = VisitorExp.visitExp(stmt.getSwitchExp());
-        switchValue = IrTypeConverter.convert(switchValue, IrBaseType.INT32);
-
-        List<CaseStmt> cases = stmt.getCaseStmts();
-
-        ArrayList<IrBasicBlock> bodyBlocks = new ArrayList<>();
-        IrBasicBlock defaultBlock = null;
-
-        for (CaseStmt caseStmt : cases) {
-            IrBasicBlock bodyBlock = IrBuilder.createBasicBlock();
-            bodyBlocks.add(bodyBlock);
-            if (caseStmt.getCaseNumber() == null) {
-                defaultBlock = bodyBlock;
-            }
+        IrValue selector = VisitorExp.visitExp(stmt.getSwitchExp());
+        ArrayList<IrBuilder.SwitchCase> cases = new ArrayList<>();
+        for (CaseStmt branch : stmt.getCaseStmts()) {
+            Number number = branch.getCaseNumber();
+            Integer label = number == null ? null : number.getValue();
+            cases.add(new IrBuilder.SwitchCase(label, () -> visitCaseBody(branch)));
         }
-
-        IrBasicBlock followBlock = IrBuilder.createBasicBlock();
-        if (defaultBlock == null) {
-            defaultBlock = followBlock;
-        }
-
-        IrBuilder.enterSwitch(followBlock);
-
-        // 第一部分：生成匹配入口的比较链
-        for (int i = 0; i < cases.size(); i++) {
-            Number caseNumber = cases.get(i).getCaseNumber();
-
-            // default 不参与比较
-            if (caseNumber == null) {
-                continue;
-            } else {
-                IrValue caseValue = new IrConstantInt(caseNumber.getValue());
-
-                CompareInstr compare = new CompareInstr(IrBuilder.getLocalVarName(), CompareInstr.CompareOp.EQ, switchValue, caseValue);
-                IrBuilder.addInstr(compare);
-
-                IrBasicBlock nextCheckBlock = IrBuilder.createBasicBlock();
-
-                IrBuilder.addInstr(new BranchInstr(compare, bodyBlocks.get(i), nextCheckBlock));
-
-                IrBuilder.setCurrentBasicBlock(nextCheckBlock);
-            }
-        }
-
-        // 所有 case 都不匹配，进入 default 或离开 switch
-        jumpIfNotTerminated(defaultBlock);
-
-        // 第二部分：按源码顺序生成各分支的语句体
-        for (int i = 0; i < cases.size(); i++) {
-            IrBuilder.setCurrentBasicBlock(bodyBlocks.get(i));
-
-            for (Stmt statement : cases.get(i).getStmts()) {
-                if (VisitorBlock.isCurrentBlockTerminated()) {
-                    break;
-                }
-                visitStmt(statement);
-            }
-
-            //没有 break/continue/return，就贯穿到下一个分支
-            IrBasicBlock nextBody = (i + 1 < cases.size()) ? bodyBlocks.get(i + 1) : followBlock;
-
-            jumpIfNotTerminated(nextBody);
-        }
-        IrBuilder.leaveSwitch();
-
-        IrBuilder.setCurrentBasicBlock(followBlock);
+        IrBuilder.switchOn(selector, cases);
     }
 
-    private static void jumpIfNotTerminated(IrBasicBlock target) {
-        if (!VisitorBlock.isCurrentBlockTerminated()) {
-            IrBuilder.addInstr(new JumpInstr(target));
+    private static void visitCaseBody(CaseStmt branch) {
+        for (Stmt statement : branch.getStmts()) {
+            if (IrBuilder.isCurrentBlockTerminated()) {
+                break;
+            }
+            visitStmt(statement);
         }
     }
 }
