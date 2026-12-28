@@ -1,0 +1,1 @@
+java -jar .\mars-2026-BUAA.jar --no-copyright .\mips.txt

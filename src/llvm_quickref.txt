@@ -1,0 +1,125 @@
+LLVM 控制流速查
+
+直接写示例省略 IrBuilder. 前缀。num(n) = new IrConstantInt(n)，INT32 = IrBaseType.INT32。
+x、i 为 local 返回的地址。visitExp 返回整数值时直接用。
+
+1. condition / and / or / ifElse
+源代码
+    if (x != 0 && 10 / x > 2 || x == 7) printf("yes");
+    else printf("no");
+
+直接写
+    IrBuilder.Condition a = condition(() -> compare(CompareOp.NE, load(x), num(0)));
+    IrBuilder.Condition b = condition(() -> compare(CompareOp.SGT,
+        binary(AluType.SDIV, num(10), load(x)), num(2)));
+    IrBuilder.Condition c = condition(() -> compare(CompareOp.EQ, load(x), num(7)));
+    IrBuilder.Condition test = or(and(a, b), c);
+    ifElse(test, () -> printText("yes"), () -> printText("no"));
+
+由 Visitor 生成
+    Stmt elseStmt = stmt.getElseStmt();
+    IrBuilder.ifElse(
+        VisitorExp.condition(stmt.getCondition()),
+        () -> visitStmt(stmt.getBodyStmt()),
+        elseStmt == null ? null : () -> visitStmt(elseStmt)
+    );
+
+VisitorExp.condition 已处理 AST 里的 && 和 ||。
+and 左真才算右，or 左假才算右。手动连块时用 test.emit(真块, 假块)。
+空 then 写 () -> {}，无 else 传 null。
+
+2. whileLoop
+源代码
+    int x = 0;
+    while (x < 3) x = x + 1;
+
+直接写
+    IrValue x = local(INT32, num(0));
+    whileLoop(
+        condition(() -> compare(CompareOp.SLT, load(x), num(3))),
+        () -> store(x, binary(AluType.ADD, load(x), num(1)))
+    );
+
+由 Visitor 生成
+    IrBuilder.whileLoop(VisitorExp.condition(stmt.getCondition()),
+        () -> visitStmt(stmt.getBodyStmt()));
+
+whileLoop(null, body) 条件恒真。continueLoop() 回条件块。
+
+3. forLoop
+源代码
+    for (int i = 0; i < 4; i = i + 1) {
+        if (i == 1) continue;
+        printf("%d ", i);
+    }
+
+直接写
+    IrValue i = local(INT32);
+    forLoop(
+        () -> store(i, num(0)),
+        condition(() -> compare(CompareOp.SLT, load(i), num(4))),
+        () -> store(i, binary(AluType.ADD, load(i), num(1))),
+        () -> {
+            ifElse(condition(() -> compare(CompareOp.EQ, load(i), num(1))),
+                () -> continueLoop(), null);
+            printInt(load(i));
+            printText(" ");
+        }
+    );
+
+由 Visitor 生成（AST 名称沿用 2023 练习）
+    ForInit init = stmt.getForInit();
+    Cond cond = stmt.getCondition();
+    ForStmt update = stmt.getForStmt();
+    IrBuilder.forLoop(
+        init == null ? null : () -> {
+            if (init.isDecl()) VisitorDecl.visitVarDef(init.getVarDef());
+            else visitForAssignment(init.getForStmt());
+        },
+        cond == null ? null : VisitorExp.condition(cond),
+        update == null ? null : () -> visitForAssignment(update),
+        () -> visitStmt(stmt.getBodyStmt())
+    );
+
+    private static void visitForAssignment(ForStmt assignment) {
+        IrValue address = VisitorLVal.visitLValForAssign(assignment.getAssignLVal());
+        IrValue value = VisitorExp.visitExp(assignment.getAssignExp());
+        IrBuilder.store(address, value);
+    }
+
+前三段可传 null。continue 先去更新段，省略更新时回条件块。例子输出 0 2 3。
+
+4. switchOn
+源代码
+    switch (x) {
+        case 1: printf("one ");
+        case 2: printf("two"); break;
+        default: printf("other");
+    }
+
+直接写
+    switchOn(load(x), List.of(
+        new IrBuilder.SwitchCase(1, () -> printText("one ")),
+        new IrBuilder.SwitchCase(2, () -> {
+            printText("two");
+            breakLoopOrSwitch();
+        }),
+        new IrBuilder.SwitchCase(null, () -> printText("other"))
+    ));
+
+由 Visitor 生成
+    ArrayList<IrBuilder.SwitchCase> cases = new ArrayList<>();
+    IrValue selector = VisitorExp.visitExp(stmt.getSwitchExp());
+    for (CaseStmt branch : stmt.getCaseStmts()) {
+        var number = branch.getCaseNumber();
+        Integer label = number == null ? null : number.getValue();
+        cases.add(new IrBuilder.SwitchCase(label, () -> {
+            for (Stmt child : branch.getStmts()) {
+                if (IrBuilder.isCurrentBlockTerminated()) break;
+                visitStmt(child);
+            }
+        }));
+    }
+    IrBuilder.switchOn(selector, cases);
+
+null 标签表示 default。case 按源码顺序传入。x = 1 时贯穿到 case 2，输出 one two。
